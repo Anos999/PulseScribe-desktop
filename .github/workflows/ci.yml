@@ -1,0 +1,83 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# PulseScribe — Continuous Integration
+#
+# Trigger : every push to `main` and every pull request targeting `main`.
+#
+# Purpose : Fast feedback loop — type-checks, lints, and runs unit tests on
+#           every code change without waiting for a release tag. Catches broken
+#           builds before they reach the release workflow.
+#
+# Node.js : 20.x (matches the release workflow — enforced consistently).
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'dev/**'                          # also run on dev/* feature branches
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened]
+
+# Cancel in-progress CI runs when a new commit is pushed to the same PR/branch
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  checks: write                           # allows posting check annotations
+
+jobs:
+  ci:
+    name: CI — Node 20.x
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline
+
+      - name: Type-check (renderer + main + preload)
+        run: npm run typecheck
+
+      - name: Lint (zero-warning policy)
+        run: npm run lint
+
+      - name: Unit tests with coverage
+        run: npm run test:coverage
+        env:
+          PULSESCRIBE_SUPABASE_URL: 'https://placeholder.supabase.co'
+          PULSESCRIBE_SUPABASE_ANON_KEY: 'placeholder_anon_key'
+          VITE_SUPABASE_FUNCTIONS_URL: 'https://placeholder.supabase.co/functions/v1'
+
+      - name: Vite production build (renderer only — smoke test)
+        run: npm run build:vite
+        env:
+          VITE_SUPABASE_FUNCTIONS_URL: 'https://placeholder.supabase.co/functions/v1'
+          NODE_ENV: production
+
+      - name: Write CI summary
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" << SUMMARY
+          ## CI Results — ${{ github.ref_name }}
+
+          | Check | Status |
+          |---|---|
+          | Node.js version | 20.x ✅ |
+          | Commit | \`${{ github.sha }}\` |
+          | Triggered by | ${{ github.event_name }} |
+          SUMMARY

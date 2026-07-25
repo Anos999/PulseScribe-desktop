@@ -1,0 +1,250 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# PulseScribe — Release CI/CD  (updated for electron-vite + Fuses)
+#
+# Trigger : any tag matching v*.*.*
+# Matrix  : windows-latest → unsigned portable .exe
+#           macos-latest   → unsigned .dmg (x64 + arm64)
+# Output  : GitHub Release with binaries + Fuses applied
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  # ── Job 1: validate ────────────────────────────────────────────────────────
+  validate:
+    name: Validate (typecheck + lint + test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+          cache: 'npm'
+
+      - run: npm ci --prefer-offline
+
+      - run: npm run typecheck
+
+      - run: npm run lint
+
+      - run: npm run test
+        env:
+          PULSESCRIBE_SUPABASE_URL: 'https://placeholder.supabase.co'
+          PULSESCRIBE_SUPABASE_ANON_KEY: 'placeholder'
+          VITE_SUPABASE_FUNCTIONS_URL: 'https://placeholder.supabase.co/functions/v1'
+          VITE_STRIPE_PRO_LINK: 'https://pulsescribe.app/#pricing'
+
+  # ── Job 2: build ───────────────────────────────────────────────────────────
+  build:
+    name: Build — ${{ matrix.os-label }}
+    needs: validate
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            os-label: Windows x64
+            platform-flag: '--win'
+            eb-targets: 'portable'
+            artifact-name: win-portable-exe
+
+          - os: macos-latest
+            os-label: macOS x64 + arm64
+            platform-flag: '--mac'
+            eb-targets: 'dmg'
+            artifact-name: mac-dmg
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+          cache: 'npm'
+
+      - name: Stamp version from tag
+        shell: bash
+        run: |
+          TAG="${{ github.ref_name }}"
+          VERSION="${TAG#v}"
+          node -e "
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            pkg.version = '$VERSION';
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          "
+
+      - run: npm ci --prefer-offline
+
+      # electron-vite builds main + preload (with bytecode) + renderer in one command
+      - name: Build all processes (electron-vite)
+        run: npm run build
+        env:
+          NODE_ENV: production
+          VITE_SUPABASE_FUNCTIONS_URL: ${{ secrets.VITE_SUPABASE_FUNCTIONS_URL }}
+          VITE_STRIPE_PRO_LINK: ${{ secrets.VITE_STRIPE_PRO_LINK }}
+
+      # electron-builder packages + afterPack hook applies Fuses automatically
+      - name: Package binary (electron-builder + Fuses)
+        shell: bash
+        run: |
+          npx electron-builder ${{ matrix.platform-flag }} \
+            --config.win.target=${{ matrix.eb-targets }} \
+            --config.mac.target=${{ matrix.eb-targets }} \
+            --config.mac.hardenedRuntime=false \
+            --config.mac.gatekeeperAssess=false \
+            --config.win.verifyUpdateCodeSignature=false \
+            --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          WIN_CSC_LINK: ''
+          WIN_CSC_KEY_PASSWORD: ''
+          PULSESCRIBE_SUPABASE_URL: ${{ secrets.PULSESCRIBE_SUPABASE_URL }}
+          PULSESCRIBE_SUPABASE_ANON_KEY: ${{ secrets.PULSESCRIBE_SUPABASE_ANON_KEY }}
+          PULSESCRIBE_SUPABASE_FUNCTIONS_URL: ${{ secrets.PULSESCRIBE_SUPABASE_FUNCTIONS_URL }}
+
+      - name: List release artifacts
+        shell: bash
+        run: ls -lh release/ || true
+
+      - name: Upload Windows .exe
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-portable-exe
+          path: release/*.exe
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload macOS .dmg (x64)
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-dmg-x64
+          path: release/*x64*.dmg
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload macOS .dmg (arm64)
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-dmg-arm64
+          path: release/*arm64*.dmg
+          retention-days: 3
+          if-no-files-found: error
+
+  # ── Job 3: release ─────────────────────────────────────────────────────────
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - uses: actions/download-artifact@v4
+        with: { name: win-portable-exe, path: artifacts/windows/ }
+
+      - uses: actions/download-artifact@v4
+        with: { name: mac-dmg-x64, path: artifacts/macos/ }
+
+      - uses: actions/download-artifact@v4
+        with: { name: mac-dmg-arm64, path: artifacts/macos/ }
+
+      - name: Rename artifacts
+        shell: bash
+        run: |
+          TAG="${{ github.ref_name }}"
+          VERSION="${TAG#v}"
+          mv artifacts/windows/*.exe "artifacts/windows/PulseScribe-${VERSION}-portable-win-x64.exe"
+          mv artifacts/macos/*x64*.dmg "artifacts/macos/PulseScribe-${VERSION}-mac-x64.dmg"
+          mv artifacts/macos/*arm64*.dmg "artifacts/macos/PulseScribe-${VERSION}-mac-arm64.dmg"
+          find artifacts/ -type f | sort
+
+      - name: Generate release notes
+        id: release_notes
+        shell: bash
+        run: |
+          TAG="${{ github.ref_name }}"
+          PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")
+          RANGE="${PREV_TAG:+${PREV_TAG}..}${TAG}"
+          COMMITS=$(git log "$RANGE" --no-merges --pretty=format:"- \`%h\` %s" 2>/dev/null || echo "- Initial release")
+          cat > /tmp/release_notes.md << NOTES
+          ## Changes in ${TAG}
+
+          ${COMMITS}
+
+          ---
+
+          ### Security hardening in this release
+          - ✅ V8 bytecode compilation (main + preload)
+          - ✅ ASAR integrity validation (Electron Fuses)
+          - ✅ RunAsNode disabled
+          - ✅ NODE_OPTIONS injection blocked
+          - ✅ 120-minute Free Tier limit enforced (local + Supabase sync)
+
+          ### Installation
+
+          | Platform | File | Notes |
+          |---|---|---|
+          | Windows 10/11 x64 | \`*-portable-win-x64.exe\` | Portable — no install. SmartScreen: More info → Run anyway. |
+          | macOS Intel | \`*-mac-x64.dmg\` | Unsigned. Right-click → Open to bypass Gatekeeper. |
+          | macOS Apple Silicon | \`*-mac-arm64.dmg\` | Unsigned. Same Gatekeeper note. |
+          NOTES
+          echo "notes_file=/tmp/release_notes.md" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PulseScribe ${{ github.ref_name }}
+          body_path: ${{ steps.release_notes.outputs.notes_file }}
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/windows/*.exe
+            artifacts/macos/*.dmg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write job summary
+        shell: bash
+        run: |
+          TAG="${{ github.ref_name }}"
+          VERSION="${TAG#v}"
+          cat >> "$GITHUB_STEP_SUMMARY" << SUMMARY
+          ## ✅ PulseScribe ${TAG} Released
+
+          | Asset | Platform | Security |
+          |---|---|---|
+          | \`PulseScribe-${VERSION}-portable-win-x64.exe\` | Windows x64 | V8 bytecode + Fuses ✅ |
+          | \`PulseScribe-${VERSION}-mac-x64.dmg\` | macOS Intel | V8 bytecode + Fuses ✅ |
+          | \`PulseScribe-${VERSION}-mac-arm64.dmg\` | macOS Apple Silicon | V8 bytecode + Fuses ✅ |
+
+          [View Release](https://github.com/${{ github.repository }}/releases/tag/${TAG})
+          SUMMARY

@@ -1,0 +1,549 @@
+# PulseScribe — Setup Guide & Requirements
+
+## 1. What exists right now (Session 1–2)
+
+```
+pulsescribe/
+├── progress.md                          ← Development log (this project's journal)
+├── SETUP.md                             ← This file
+│
+└── src/
+    ├── shared/
+    │   └── types.ts                     ← All TypeScript types + IPC channel constants
+    │
+    ├── main/
+    │   └── main.ts                      ← Electron main process
+    │                                      (window, deep-link, Supabase session,
+    │                                       Deepgram WebSocket, IPC handlers,
+    │                                       safeStorage encryption)
+    │
+    ├── preload/
+    │   ├── preload.ts                   ← window.pulseAPI IPC bridge (main window)
+    │   └── audioHarvestPreload.ts       ← IPC bridge for hidden audio window
+    │
+    └── renderer/
+        ├── vite-env.d.ts                ← Vite env types + window.pulseAPI ambient decl
+        ├── audio-harvest.html           ← HTML shell for hidden audio BrowserWindow
+        ├── audioHarvest.ts              ← Mic + system audio mix → 16kHz PCM → main
+        ├── services/
+        │   └── aiService.ts             ← AI routing (Gemini / NIM / Supabase Edge)
+        └── components/
+            └── UpgradeModal.tsx         ← Reusable paywall upgrade modal
+```
+
+## 2. Full target directory structure (what will be built across all sessions)
+
+```
+pulsescribe/
+├── progress.md
+├── SETUP.md
+├── package.json
+├── tsconfig.json
+├── tsconfig.main.json
+├── tsconfig.preload.json
+├── vite.config.ts
+├── electron-builder.yml
+├── tailwind.config.ts
+├── postcss.config.js
+├── .env                                 ← Never committed (gitignored)
+├── .env.example                         ← Committed template
+├── .gitignore
+│
+├── src/
+│   ├── shared/
+│   │   └── types.ts                     ✅ Done
+│   │
+│   ├── main/
+│   │   └── main.ts                      ✅ Done
+│   │
+│   ├── preload/
+│   │   ├── preload.ts                   ✅ Done
+│   │   └── audioHarvestPreload.ts       ✅ Done
+│   │
+│   └── renderer/
+│       ├── index.html                   ← Vite HTML entry point
+│       ├── main.tsx                     ← ReactDOM.createRoot mount
+│       ├── App.tsx                      ← Root state machine (tabs, auth, capture)
+│       ├── index.css                    ← Tailwind base directives
+│       ├── vite-env.d.ts                ✅ Done
+│       ├── audio-harvest.html           ✅ Done
+│       ├── audioHarvest.ts              ✅ Done
+│       │
+│       ├── services/
+│       │   └── aiService.ts             ✅ Done
+│       │
+│       ├── hooks/
+│       │   ├── useTranscript.ts         ← IPC listener → transcript segments state
+│       │   ├── useAuth.ts               ← Auth state, login/logout, session restore
+│       │   └── useCaptureState.ts       ← isCapturing, startCapture, stopCapture
+│       │
+│       └── components/
+│           ├── TitleBar.tsx             ← Frameless drag region + min/close buttons
+│           ├── UpgradeModal.tsx         ✅ Done
+│           ├── SettingsPanel.tsx        ← BYOK key input, provider picker, login/logout
+│           ├── LiveScribeTab.tsx        ← Auto-scroll transcript feed, speaker labels
+│           └── CopilotTab.tsx           ← Chat UI, snap-context button, paywall gates
+│
+└── supabase/
+    ├── config.toml                      ← Supabase CLI project config
+    └── functions/
+        ├── meeting-copilot-chat/
+        │   └── index.ts                 ← Hosted AI chat Edge Function (Plus/Pro)
+        ├── generate-summary/
+        │   └── index.ts                 ← Executive summary Edge Function (Plus/Pro)
+        └── sync-slack/
+            └── index.ts                 ← Slack webhook relay Edge Function (Pro)
+```
+
+---
+
+## 3. Prerequisites
+
+| Tool | Required version | Check |
+|---|---|---|
+| Node.js | v22.13.0 (you have this ✅) | `node -v` |
+| npm | v10+ (comes with Node 22) | `npm -v` |
+| VS Code | Any recent version ✅ | — |
+| Git | Any | `git --version` |
+| Supabase CLI | Latest | `npx supabase --version` |
+
+### Platform notes
+- **macOS:** Needs Xcode Command Line Tools for native modules: `xcode-select --install`
+- **Windows:** Needs `windows-build-tools` or Visual Studio Build Tools 2022 (C++ workload) for native Electron modules
+- **Linux:** Needs `libasound2-dev` for audio: `sudo apt-get install libasound2-dev`
+
+---
+
+## 4. Step-by-step local setup
+
+### Step 1 — Clone / initialise the project
+
+```bash
+# If starting fresh (no git repo yet):
+cd /your/projects/folder
+mkdir pulsescribe && cd pulsescribe
+git init
+
+# Copy all generated files from this session into this folder,
+# then run the rest of the steps below.
+```
+
+### Step 2 — Create `package.json`
+
+Create `package.json` in the project root with the following content:
+
+```json
+{
+  "name": "pulsescribe",
+  "version": "0.1.0",
+  "description": "AI Meeting Assistant — desktop side-panel",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:vite\" \"npm run dev:electron\"",
+    "dev:vite": "vite",
+    "dev:electron": "wait-on http://localhost:5173 && tsc -p tsconfig.main.json && electron .",
+    "build": "npm run build:vite && npm run build:electron",
+    "build:vite": "vite build",
+    "build:electron": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json",
+    "dist": "npm run build && electron-builder",
+    "lint": "eslint src --ext .ts,.tsx"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.43.4",
+    "ws": "^8.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.2",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@types/ws": "^8.5.10",
+    "@vitejs/plugin-react": "^4.3.1",
+    "autoprefixer": "^10.4.19",
+    "concurrently": "^8.2.2",
+    "electron": "^31.0.2",
+    "electron-builder": "^24.13.3",
+    "postcss": "^8.4.38",
+    "tailwindcss": "^3.4.4",
+    "typescript": "^5.4.5",
+    "vite": "^5.3.1",
+    "vite-plugin-electron": "^0.28.7",
+    "wait-on": "^7.2.0"
+  }
+}
+```
+
+### Step 3 — Create `tsconfig.json` (renderer — Vite)
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "baseUrl": ".",
+    "paths": {
+      "@shared/*": ["src/shared/*"]
+    }
+  },
+  "include": ["src/renderer/**/*", "src/shared/**/*"]
+}
+```
+
+### Step 4 — Create `tsconfig.main.json` (Electron main process)
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "outDir": "dist/main",
+    "rootDir": "src"
+  },
+  "include": ["src/main/**/*", "src/shared/**/*"]
+}
+```
+
+### Step 5 — Create `tsconfig.preload.json`
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "outDir": "dist/preload",
+    "rootDir": "src"
+  },
+  "include": ["src/preload/**/*", "src/shared/**/*"]
+}
+```
+
+### Step 6 — Create `vite.config.ts`
+
+```ts
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import path from 'path';
+
+export default defineConfig({
+  root: 'src/renderer',
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@shared': path.resolve(__dirname, 'src/shared'),
+    },
+  },
+  build: {
+    outDir: '../../dist/renderer',
+    emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'src/renderer/index.html'),
+        audioHarvest: path.resolve(__dirname, 'src/renderer/audio-harvest.html'),
+      },
+    },
+  },
+  server: {
+    port: 5173,
+    strictPort: true,
+  },
+});
+```
+
+### Step 7 — Create `tailwind.config.ts`
+
+```ts
+import type { Config } from 'tailwindcss';
+
+const config: Config = {
+  content: ['./src/renderer/**/*.{ts,tsx,html}'],
+  theme: {
+    extend: {
+      fontFamily: {
+        sans: ['Inter', 'system-ui', 'sans-serif'],
+        mono: ['JetBrains Mono', 'monospace'],
+      },
+      colors: {
+        surface: '#191919',
+        panel: '#212121',
+        border: 'rgba(255,255,255,0.08)',
+      },
+    },
+  },
+  plugins: [],
+};
+
+export default config;
+```
+
+### Step 8 — Create `postcss.config.js`
+
+```js
+export default {
+  plugins: {
+    tailwindcss: {},
+    autoprefixer: {},
+  },
+};
+```
+
+### Step 9 — Create `electron-builder.yml`
+
+```yaml
+appId: com.pulsescribe.app
+productName: PulseScribe
+directories:
+  output: release
+files:
+  - dist/**/*
+  - package.json
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  hardenedRuntime: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+protocols:
+  - name: PulseScribe Auth
+    schemes:
+      - scribeglide
+```
+
+### Step 10 — Create `.env` (never commit this file)
+
+```bash
+# Electron main process — loaded via process.env
+PULSESCRIBE_SUPABASE_URL=https://your-project-ref.supabase.co
+PULSESCRIBE_SUPABASE_ANON_KEY=your-supabase-anon-key-here
+PULSESCRIBE_DEEPGRAM_API_KEY=your-deepgram-api-key-here
+
+# Vite renderer — must be prefixed VITE_ to be inlined at build time
+VITE_SUPABASE_FUNCTIONS_URL=https://your-project-ref.supabase.co/functions/v1
+```
+
+### Step 11 — Create `.env.example` (safe to commit)
+
+```bash
+PULSESCRIBE_SUPABASE_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co
+PULSESCRIBE_SUPABASE_ANON_KEY=
+PULSESCRIBE_DEEPGRAM_API_KEY=
+VITE_SUPABASE_FUNCTIONS_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co/functions/v1
+```
+
+### Step 12 — Create `.gitignore`
+
+```
+node_modules/
+dist/
+release/
+.env
+*.cache.enc
+*.key.enc
+```
+
+### Step 13 — Create `src/renderer/index.css`
+
+```css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+* {
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  background: #191919;
+  color: white;
+  font-family: 'Inter', system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* Custom scrollbar for the transcript and chat feeds */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.25); }
+```
+
+### Step 14 — Install dependencies
+
+```bash
+npm install
+```
+
+### Step 15 — Run in development mode
+
+```bash
+npm run dev
+```
+
+This runs Vite's dev server on port 5173 and launches Electron pointing at it. Hot-module replacement works in the renderer; changes to the main process require a restart.
+
+### Step 16 — Build for production
+
+```bash
+npm run dist
+```
+
+Output goes to `release/`. macOS produces a `.dmg`, Windows an NSIS installer, Linux an AppImage.
+
+---
+
+## 5. Supabase project setup
+
+### 5.1 — Create the project
+1. Go to https://supabase.com and create a new project.
+2. Copy the **Project URL** and **anon/public key** into your `.env`.
+
+### 5.2 — Create the `profiles` table
+
+Run this in the Supabase SQL editor:
+
+```sql
+create type user_tier as enum ('FREE', 'PLUS', 'PRO');
+
+create table public.profiles (
+  id           uuid primary key references auth.users(id) on delete cascade,
+  email        text not null,
+  tier         user_tier not null default 'FREE',
+  slack_webhook_url text,
+  created_at   timestamptz not null default now()
+);
+
+-- Row Level Security: users can only read their own row.
+alter table public.profiles enable row level security;
+
+create policy "Users can view own profile"
+  on public.profiles for select
+  using (auth.uid() = id);
+
+-- Auto-create a FREE profile row on every new sign-up.
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer as $$
+begin
+  insert into public.profiles (id, email, tier)
+  values (new.id, new.email, 'FREE');
+  return new;
+end;
+$$;
+
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();
+```
+
+### 5.3 — Enable Google OAuth
+1. In Supabase Dashboard → Authentication → Providers → Google → enable it.
+2. Add `scribeglide://auth` to the **Redirect URLs** allowlist.
+3. Set up a Google Cloud OAuth 2.0 client and paste the Client ID + Secret in.
+
+### 5.4 — Deploy Edge Functions
+
+```bash
+npx supabase login
+npx supabase link --project-ref your-project-ref
+npx supabase functions deploy meeting-copilot-chat
+npx supabase functions deploy generate-summary
+npx supabase functions deploy sync-slack
+```
+
+Set secrets for the Edge Functions:
+```bash
+npx supabase secrets set OPENAI_API_KEY=sk-...         # or whichever provider
+npx supabase secrets set DEEPGRAM_API_KEY=...          # for the token-broker pattern
+```
+
+---
+
+## 6. External API accounts you need
+
+| Service | Purpose | Free tier? | Where to get it |
+|---|---|---|---|
+| Supabase | Auth + profiles DB + Edge Functions | Yes (generous) | https://supabase.com |
+| Deepgram | Real-time transcription (nova-2) | $200 credit on signup | https://console.deepgram.com |
+| Google Gemini | BYOK AI for Free tier users | Yes (Flash model) | https://aistudio.google.com/app/apikey |
+| Nvidia NIM | BYOK AI alternative for Free tier | Yes (limited) | https://build.nvidia.com |
+
+---
+
+## 7. macOS-specific: protocol handler on first launch
+
+On macOS, the `scribeglide://` protocol is registered with the OS when the packaged app is first opened. In dev mode, register it manually once:
+
+```bash
+# From the project root, after npm install:
+node -e "const { execSync } = require('child_process'); execSync('npx electron . --register-protocol-only', { stdio: 'inherit' });"
+```
+
+Or simply launch the app once with `npm run dev` and navigate to `scribeglide://auth?refresh_token=test` in a browser — the OS will ask which app to open it with.
+
+---
+
+## 8. Windows-specific: protocol handler
+
+On Windows, the protocol is registered in the registry automatically by `app.setAsDefaultProtocolClient()` when the app runs. No additional steps needed during development. For production, the NSIS installer handles it.
+
+---
+
+## 9. Key security notes for production
+
+1. **Never ship a Deepgram key in the binary.** The current `main.ts` reads `PULSESCRIBE_DEEPGRAM_API_KEY` from the environment, which is fine for dev but gets baked into the binary in a prod build. Instead: add a `get-deepgram-token` Supabase Edge Function that issues short-lived Deepgram tokens and have `main.ts` call it (using the user's Supabase access token to authenticate) before opening the WebSocket.
+
+2. **The Supabase anon key is safe to ship.** It is designed to be public and is constrained by Row Level Security policies. Do not confuse it with the service-role key (which must never leave the server).
+
+3. **`safeStorage`** encrypts at rest using the OS keychain (Keychain on macOS, DPAPI on Windows, libsecret on Linux). The `.enc` files in `userData` are useless without the OS user's credentials.
+
+---
+
+## 10. VS Code recommended extensions
+
+Add a `.vscode/extensions.json`:
+
+```json
+{
+  "recommendations": [
+    "dbaeumer.vscode-eslint",
+    "esbenp.prettier-vscode",
+    "bradlc.vscode-tailwindcss",
+    "ms-vscode.vscode-typescript-next",
+    "GraphQL.vscode-graphql-syntax"
+  ]
+}
+```

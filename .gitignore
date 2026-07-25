@@ -1,0 +1,18 @@
+node_modules/
+dist/
+release/
+
+# Local secrets — never commit
+.env
+
+# Electron safeStorage encrypted caches written to userData
+*.cache.enc
+*.key.enc
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/settings.json
+*.log

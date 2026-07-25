@@ -1,0 +1,74 @@
+appId: com.pulsescribe.app
+productName: PulseScribe
+copyright: Copyright © 2024 PulseScribe
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - package.json
+
+# Post-package hook: applies Electron Fuses to harden the binary  (Task 2)
+afterPack: scripts/afterPack.js
+
+extraMetadata:
+  main: dist/main/main.js
+
+protocols:
+  - name: PulseScribe Auth
+    schemes:
+      - scribeglide
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  darkModeSupport: true
+
+dmg:
+  title: PulseScribe
+  # Arch suffix is appended automatically by electron-builder:
+  #   PulseScribe-1.0.0-x64.dmg
+  #   PulseScribe-1.0.0-arm64.dmg
+  artifactName: '${productName}-${version}-${arch}.dmg'
+  window:
+    width: 540
+    height: 380
+
+win:
+  target:
+    - target: portable         # CI/CD produces this — unsigned single .exe
+      arch: [x64]
+    - target: nsis             # local `npm run dist:win` still produces an installer
+      arch: [x64]
+  publisherName: PulseScribe
+  verifyUpdateCodeSignature: false
+
+portable:
+  # Portable builds run from any folder without installation.
+  # The app writes its userData (session cache, encrypted keys) to:
+  #   Windows: %APPDATA%\PulseScribe
+  # regardless of where the .exe is placed.
+  artifactName: '${productName}-${version}-portable-win-x64.exe'
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Office
+  maintainer: support@pulsescribe.app
