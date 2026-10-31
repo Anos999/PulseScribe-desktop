@@ -186,8 +186,8 @@ export function CopilotTab({
       id: generateId(),
       role: 'user',
       content: trimmedInput,
-      imageDataUrl: pendingImageDataUrl ?? undefined,
       createdAtMs: Date.now(),
+      ...(pendingImageDataUrl ? { imageDataUrl: pendingImageDataUrl } : {}),
     };
 
     const assistantMessageId = generateId();
@@ -209,9 +209,9 @@ export function CopilotTab({
       tier,
       messages: [...messages, userMessage],
       meetingContext: fullTranscriptText || 'No transcript available yet.',
-      imageDataUrl: userMessage.imageDataUrl,
-      accessToken: accessToken ?? undefined,
-      localApiKeyConfig: localApiKeyConfig ?? undefined,
+      ...(userMessage.imageDataUrl ? { imageDataUrl: userMessage.imageDataUrl } : {}),
+      ...(accessToken ? { accessToken } : {}),
+      ...(localApiKeyConfig ? { localApiKeyConfig } : {}),
       onToken: (token: string) => {
         setMessages((prev) =>
           prev.map((msg) =>

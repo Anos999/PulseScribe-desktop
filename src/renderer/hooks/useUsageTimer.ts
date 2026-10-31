@@ -6,7 +6,7 @@
  * to any component that needs to enforce the 120-minute Free Tier gate.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import type { UsageState, UserTier } from '@shared/types';
 
 const STRIPE_PRO_LINK =

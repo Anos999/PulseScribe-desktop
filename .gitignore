@@ -4,6 +4,7 @@ release/
 
 # Local secrets — never commit
 .env
+supabase/.temp/
 
 # Electron safeStorage encrypted caches written to userData
 *.cache.enc

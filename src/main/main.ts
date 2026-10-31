@@ -30,7 +30,6 @@ import {
   screen,
   desktopCapturer,
   safeStorage,
-  protocol,
   shell,
 } from 'electron';
 import * as path from 'path';
@@ -90,7 +89,6 @@ let mainWindow: BrowserWindow | null = null;
 let audioHarvestWindow: BrowserWindow | null = null;
 let supabaseClient: SupabaseClient | null = null;
 let deepgramSocket: WebSocket | null = null;
-let currentTier: UserTier = 'FREE';
 let pendingDeepLinkUrl: string | null = null;
 
 // ---------------------------------------------------------------------------
@@ -400,8 +398,6 @@ async function completeSupabaseSessionExchange(
       return;
     }
 
-    currentTier = profileRow.tier;
-
     const authPayload: AuthSessionPayload = {
       accessToken: sessionData.session.access_token,
       refreshToken: sessionData.session.refresh_token,
@@ -474,8 +470,6 @@ async function revalidateCachedSession(cachedPayload: AuthSessionPayload): Promi
       console.warn('[main] Could not refresh profile tier from cache.');
       return;
     }
-
-    currentTier = profileRow.tier;
 
     const refreshedPayload: AuthSessionPayload = {
       accessToken: sessionData.session.access_token,
@@ -823,7 +817,6 @@ ipcMain.handle(IPC_CHANNELS.TRIGGER_LOGIN_STREAM, async (): Promise<IpcResult<nu
 
 ipcMain.handle(IPC_CHANNELS.LOGOUT, async (): Promise<IpcResult<null>> => {
   deleteEncryptedFile(SESSION_CACHE_PATH);
-  currentTier = 'FREE';
   if (supabaseClient) {
     try {
       await supabaseClient.auth.signOut();

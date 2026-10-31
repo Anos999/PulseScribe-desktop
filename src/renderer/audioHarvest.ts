@@ -147,7 +147,9 @@ export async function startAudioHarvest(): Promise<{ success: boolean; errorMess
     scriptProcessor.onaudioprocess = (event: AudioProcessingEvent) => {
       const inputBuffer = event.inputBuffer.getChannelData(0);
       const pcmFrame = downsampleBuffer(inputBuffer, audioContext!.sampleRate);
-      window.audioHarvestAPI.sendAudioChunk(pcmFrame.buffer);
+      const pcmFrameBuffer = new ArrayBuffer(pcmFrame.byteLength);
+      new Int16Array(pcmFrameBuffer).set(pcmFrame);
+      window.audioHarvestAPI.sendAudioChunk(pcmFrameBuffer);
     };
 
     isHarvesting = true;

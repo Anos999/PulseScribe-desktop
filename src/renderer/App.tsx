@@ -31,6 +31,8 @@ export function App(): React.ReactElement {
     setHasCompletedOnboarding(true);
   }, []);
 
+  const { auth, login, logout, saveLocalApiKey, clearError } = useAuth();
+
   // If the user signs in successfully (via onboarding or elsewhere), mark
   // onboarding complete so we never show it again this session.
   useEffect(() => {
@@ -39,7 +41,6 @@ export function App(): React.ReactElement {
     }
   }, [auth.isAuthenticated, hasCompletedOnboarding, handleCompleteOnboarding]);
 
-  const { auth, login, logout, saveLocalApiKey, clearError } = useAuth();
   const { captureState, startCapture, stopCapture, elapsedSeconds } = useCaptureState(
     auth.tier,
     auth.accessToken

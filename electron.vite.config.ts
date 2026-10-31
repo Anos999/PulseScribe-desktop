@@ -4,7 +4,7 @@
  * Replaces the old split vite.config.ts + tsc build pipeline with a unified
  * electron-vite config. Key additions over the previous config:
  *
- *  - `build.bytecode: true` on main + preload → V8 bytecode compilation
+ *  - `build.bytecode: true` on preload → V8 bytecode compilation
  *    hides source strings from anyone who unpacks the .asar archive.
  *    The renderer is intentionally excluded: bytecode requires Node's vm
  *    module which is unavailable in the browser context.
@@ -26,10 +26,8 @@ import path from 'path';
 export default defineConfig({
   // ── Main Process ────────────────────────────────────────────────────────
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin({ exclude: ['electron-store'] })],
     build: {
-      // V8 bytecode: compiles main.js → main.jsc  (Task 1)
-      bytecode: true,
       outDir: 'dist/main',
       lib: {
         entry: 'src/main/main.ts',
@@ -38,7 +36,6 @@ export default defineConfig({
         external: [
           // Node built-ins and native modules that must stay as-is
           'electron',
-          'electron-store',
           '@supabase/supabase-js',
           'ws',
           'path',
