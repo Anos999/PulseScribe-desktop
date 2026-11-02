@@ -50,7 +50,8 @@ win:
       arch: [x64]
     - target: nsis             # local `npm run dist:win` still produces an installer
       arch: [x64]
-  publisherName: PulseScribe
+  signtoolOptions:
+    publisherName: PulseScribe
   verifyUpdateCodeSignature: false
 
 portable:

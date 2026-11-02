@@ -9,7 +9,7 @@
  *
  * Context object shape (electron-builder 24.x):
  *   context.appOutDir  — directory containing the unpacked app
- *   context.packager.platform.name — 'mac' | 'win' | 'linux'
+ *   context.packager.platform.name — 'mac' | 'win' | 'windows' | 'linux'
  *   context.packager.appInfo.productName — 'PulseScribe'
  */
 
@@ -35,6 +35,7 @@ exports.default = async function afterPack(context) {
       break;
 
     case 'win':
+    case 'windows':
       appBinaryPath = path.join(appOutDir, `${productName}.exe`);
       break;
 
