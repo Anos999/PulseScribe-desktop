@@ -1,12 +1,12 @@
 # PulseScribe Security Review
 
-**Review date:** 2026-11-03
+**Review date:** 2026-11-04
 **Scope:** Desktop and web repositories
 **Repositories:** [PulseScribe-desktop](https://github.com/Anos999/PulseScribe-desktop) · [PulseScribe-web](https://github.com/Anos999/PulseScribe-web)
 
 ## Summary
 
-A source-level review of the changes reported no exploitable vulnerabilities. A separate `npm audit` of the dependency lockfiles found vulnerable transitive and direct dependencies. The selected critical and high-severity findings have been patched; the latest audit reports **0 critical**, **0 high**, **0 moderate**, and **2 low** package findings across both projects.
+A source-level review of the changes reported no exploitable vulnerabilities. A separate `npm audit` of the dependency lockfiles found vulnerable transitive and direct dependencies. The selected findings have been patched; the latest audit reports **0 critical**, **0 high**, **0 moderate**, and **0 low** package findings across both projects.
 
 The security scan found no common live credential signatures in tracked files or Git history. Local `.env` files and Supabase CLI metadata are ignored and were not uploaded. The tracked `.env.example` files contain configuration templates, not the local environment files.
 
@@ -22,6 +22,7 @@ The security scan found no common live credential signatures in tracked files or
 | Web | High-severity TypeScript ESLint parser and `minimatch` advisories | Updated `@typescript-eslint/eslint-plugin` and `@typescript-eslint/parser` to 8.72.1. The updated parser uses `minimatch` 10.2.6; npm audit no longer reports high-severity findings. |
 | Desktop | Moderate `minimatch` denial-of-service advisory | Added a package override to use `minimatch` 11.0.4 throughout the desktop dependency tree. |
 | Web | Moderate `minimatch` denial-of-service advisory | Added a package override to use `minimatch` 11.0.4 throughout the web dependency tree. Set the web Node.js engine requirement to `20.x || >=22`, matching `minimatch`'s declared engine range. |
+| Web | Low `cookie` validation advisory via unused `@supabase/ssr` | Removed the unused `@supabase/ssr` dependency; no source files imported it, and both low-severity audit findings cleared. |
 
 ## Remaining high-severity dependency findings
 
@@ -29,11 +30,7 @@ None reported by `npm audit` after the updates above.
 
 ## Remaining moderate- and low-severity dependency findings
 
-These are package-level findings reported by `npm audit`; transitive packages can appear because they depend on another affected package.
-
-| Project | Severity | Affected packages |
-|---|---|---|
-| Web | Low (2) | `@supabase/ssr`, `cookie` |
+None reported by `npm audit` after the updates above.
 
 ## Verification
 
@@ -41,8 +38,8 @@ These are package-level findings reported by `npm audit`; transitive packages ca
 - Desktop and web TypeScript checks passed.
 - Web lint completed with four existing type-import warnings.
 - Desktop `npm audit`: **0 critical / 0 high / 0 moderate / 0 low**.
-- Web `npm audit`: **0 critical / 0 high / 0 moderate / 2 low**.
+- Web `npm audit`: **0 critical / 0 high / 0 moderate / 0 low**.
 - Windows portable and NSIS packages built with Electron 45.2.1; the after-pack log confirmed all configured Electron Fuses were applied.
 - The desktop test command found no test files. The desktop lint script could not run because ESLint is not installed in that repository.
 
-No other moderate or low dependency findings were changed in this remediation.
+The web Dependabot alert list could not be queried with the available GitHub API credential (HTTP 403); local `npm audit` confirms the lockfile has no remaining findings.
