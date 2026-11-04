@@ -6,7 +6,7 @@
 
 ## Summary
 
-A source-level review of the changes reported no exploitable vulnerabilities. A separate `npm audit` of the dependency lockfiles found vulnerable transitive and direct dependencies. The selected findings have been patched; the latest audit reports **0 critical**, **0 high**, **0 moderate**, and **0 low** package findings across both projects.
+A source-level review found one medium access-control issue: users could reduce their own Free-tier usage counter. Migration `004_prevent_free_minutes_decrease.sql` adds a database trigger that rejects decreases. Apply this migration to the hosted Supabase database for the fix to take effect there; it was not applied remotely in this session. Both projects' latest npm audits report **0 critical**, **0 high**, **0 moderate**, and **0 low** package findings.
 
 The security scan found no common live credential signatures in tracked files or Git history. Local `.env` files and Supabase CLI metadata are ignored and were not uploaded. The tracked `.env.example` files contain configuration templates, not the local environment files.
 
@@ -23,6 +23,7 @@ The security scan found no common live credential signatures in tracked files or
 | Desktop | Moderate `minimatch` denial-of-service advisory | Added a package override to use `minimatch` 11.0.4 throughout the desktop dependency tree. |
 | Web | Moderate `minimatch` denial-of-service advisory | Added a package override to use `minimatch` 11.0.4 throughout the web dependency tree. Set the web Node.js engine requirement to `20.x || >=22`, matching `minimatch`'s declared engine range. |
 | Web | Low `cookie` validation advisory via unused `@supabase/ssr` | Removed the unused `@supabase/ssr` dependency; no source files imported it, and both low-severity audit findings cleared. |
+| Desktop | Medium — resettable Free-tier usage counter | Added `004_prevent_free_minutes_decrease.sql`, which rejects any update that would lower `free_minutes_used`. The migration must be applied to the hosted Supabase database to protect existing deployments. |
 
 ## Remaining high-severity dependency findings
 
@@ -41,5 +42,6 @@ None reported by `npm audit` after the updates above.
 - Web `npm audit`: **0 critical / 0 high / 0 moderate / 0 low**.
 - Windows portable and NSIS packages built with Electron 45.2.1; the after-pack log confirmed all configured Electron Fuses were applied.
 - The desktop test command found no test files. The desktop lint script could not run because ESLint is not installed in that repository.
+- Desktop typecheck and production build pass with the new migration present. The migration was not applied or tested against a local PostgreSQL instance because no local database runtime is available.
 
 The web Dependabot alert list could not be queried with the available GitHub API credential (HTTP 403); local `npm audit` confirms the lockfile has no remaining findings.
