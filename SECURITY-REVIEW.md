@@ -6,7 +6,7 @@
 
 ## Summary
 
-A source-level review of the changes reported no exploitable vulnerabilities. A separate `npm audit` of the dependency lockfiles found vulnerable transitive and direct dependencies. The selected critical and high-severity findings have been patched; the latest audit reports **0 critical**, **0 high**, **18 moderate**, and **2 low** package findings across both projects.
+A source-level review of the changes reported no exploitable vulnerabilities. A separate `npm audit` of the dependency lockfiles found vulnerable transitive and direct dependencies. The selected critical and high-severity findings have been patched; the latest audit reports **0 critical**, **0 high**, **0 moderate**, and **2 low** package findings across both projects.
 
 The security scan found no common live credential signatures in tracked files or Git history. Local `.env` files and Supabase CLI metadata are ignored and were not uploaded. The tracked `.env.example` files contain configuration templates, not the local environment files.
 
@@ -21,6 +21,7 @@ The security scan found no common live credential signatures in tracked files or
 | Desktop | Windows Electron Fuses were skipped during packaging | Updated the after-pack hook to recognize electron-builder's `windows` platform name. The Windows package now applies all configured fuses. |
 | Web | High-severity TypeScript ESLint parser and `minimatch` advisories | Updated `@typescript-eslint/eslint-plugin` and `@typescript-eslint/parser` to 8.72.1. The updated parser uses `minimatch` 10.2.6; npm audit no longer reports high-severity findings. |
 | Desktop | Moderate `minimatch` denial-of-service advisory | Added a package override to use `minimatch` 11.0.4 throughout the desktop dependency tree. |
+| Web | Moderate `minimatch` denial-of-service advisory | Added a package override to use `minimatch` 11.0.4 throughout the web dependency tree. Set the web Node.js engine requirement to `20.x || >=22`, matching `minimatch`'s declared engine range. |
 
 ## Remaining high-severity dependency findings
 
@@ -32,7 +33,6 @@ These are package-level findings reported by `npm audit`; transitive packages ca
 
 | Project | Severity | Affected packages |
 |---|---|---|
-| Web | Moderate (18) | `@eslint-community/eslint-utils`, `@eslint/eslintrc`, `@humanwhocodes/config-array`, `@typescript-eslint/eslint-plugin`, `@typescript-eslint/parser`, `@typescript-eslint/type-utils`, `@typescript-eslint/typescript-estree`, `@typescript-eslint/utils`, `eslint`, `eslint-config-next`, `eslint-plugin-import`, `eslint-plugin-jsx-a11y`, `eslint-plugin-react`, `file-entry-cache`, `flat-cache`, `glob`, `minimatch`, `rimraf` |
 | Web | Low (2) | `@supabase/ssr`, `cookie` |
 
 ## Verification
@@ -41,7 +41,7 @@ These are package-level findings reported by `npm audit`; transitive packages ca
 - Desktop and web TypeScript checks passed.
 - Web lint completed with four existing type-import warnings.
 - Desktop `npm audit`: **0 critical / 0 high / 0 moderate / 0 low**.
-- Web `npm audit`: **0 critical / 0 high / 18 moderate / 2 low**.
+- Web `npm audit`: **0 critical / 0 high / 0 moderate / 2 low**.
 - Windows portable and NSIS packages built with Electron 45.2.1; the after-pack log confirmed all configured Electron Fuses were applied.
 - The desktop test command found no test files. The desktop lint script could not run because ESLint is not installed in that repository.
 
