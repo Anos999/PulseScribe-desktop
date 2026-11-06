@@ -109,11 +109,29 @@ jobs:
       - name: Install Electron binary
         run: npx install-electron --no
 
+      - name: Validate public Supabase configuration
+        shell: bash
+        env:
+          PULSESCRIBE_SUPABASE_URL: ${{ secrets.PULSESCRIBE_SUPABASE_URL }}
+          PULSESCRIBE_SUPABASE_ANON_KEY: ${{ secrets.PULSESCRIBE_SUPABASE_ANON_KEY }}
+          PULSESCRIBE_SUPABASE_FUNCTIONS_URL: ${{ secrets.PULSESCRIBE_SUPABASE_FUNCTIONS_URL }}
+          VITE_SUPABASE_FUNCTIONS_URL: ${{ secrets.VITE_SUPABASE_FUNCTIONS_URL }}
+        run: |
+          for name in PULSESCRIBE_SUPABASE_URL PULSESCRIBE_SUPABASE_ANON_KEY PULSESCRIBE_SUPABASE_FUNCTIONS_URL VITE_SUPABASE_FUNCTIONS_URL; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name must be configured as a repository Actions secret before building a release."
+              exit 1
+            fi
+          done
+
       # electron-vite builds main + preload (with bytecode) + renderer in one command
       - name: Build all processes (electron-vite)
         run: npm run build
         env:
           NODE_ENV: production
+          PULSESCRIBE_SUPABASE_URL: ${{ secrets.PULSESCRIBE_SUPABASE_URL }}
+          PULSESCRIBE_SUPABASE_ANON_KEY: ${{ secrets.PULSESCRIBE_SUPABASE_ANON_KEY }}
+          PULSESCRIBE_SUPABASE_FUNCTIONS_URL: ${{ secrets.PULSESCRIBE_SUPABASE_FUNCTIONS_URL }}
           VITE_SUPABASE_FUNCTIONS_URL: ${{ secrets.VITE_SUPABASE_FUNCTIONS_URL }}
           VITE_STRIPE_PRO_LINK: ${{ secrets.VITE_STRIPE_PRO_LINK }}
 
@@ -126,9 +144,6 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           WIN_CSC_LINK: ''
           WIN_CSC_KEY_PASSWORD: ''
-          PULSESCRIBE_SUPABASE_URL: ${{ secrets.PULSESCRIBE_SUPABASE_URL }}
-          PULSESCRIBE_SUPABASE_ANON_KEY: ${{ secrets.PULSESCRIBE_SUPABASE_ANON_KEY }}
-          PULSESCRIBE_SUPABASE_FUNCTIONS_URL: ${{ secrets.PULSESCRIBE_SUPABASE_FUNCTIONS_URL }}
 
       - name: List release artifacts
         shell: bash

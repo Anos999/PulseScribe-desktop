@@ -343,20 +343,32 @@ protocols:
 ### Step 10 — Create `.env` (never commit this file)
 
 ```bash
-# Electron main process — loaded via process.env
+# Supabase public client config — embedded into packaged builds
 PULSESCRIBE_SUPABASE_URL=https://your-project-ref.supabase.co
 PULSESCRIBE_SUPABASE_ANON_KEY=your-supabase-anon-key-here
-PULSESCRIBE_DEEPGRAM_API_KEY=your-deepgram-api-key-here
+PULSESCRIBE_SUPABASE_FUNCTIONS_URL=https://your-project-ref.supabase.co/functions/v1
 
 # Vite renderer — must be prefixed VITE_ to be inlined at build time
 VITE_SUPABASE_FUNCTIONS_URL=https://your-project-ref.supabase.co/functions/v1
+
+# Local development fallback only; never provide this to a release build.
+PULSESCRIBE_DEEPGRAM_API_KEY=
 ```
+
+For GitHub releases, configure the repository Actions secrets
+`PULSESCRIBE_SUPABASE_URL`, `PULSESCRIBE_SUPABASE_ANON_KEY`,
+`PULSESCRIBE_SUPABASE_FUNCTIONS_URL`, and `VITE_SUPABASE_FUNCTIONS_URL`.
+The release workflow embeds these public client values into the app and stops
+if any are missing. End users do not need to configure Windows environment
+variables. The Supabase anon key is designed for public clients; never use the
+service-role key here.
 
 ### Step 11 — Create `.env.example` (safe to commit)
 
 ```bash
 PULSESCRIBE_SUPABASE_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co
 PULSESCRIBE_SUPABASE_ANON_KEY=
+PULSESCRIBE_SUPABASE_FUNCTIONS_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co/functions/v1
 PULSESCRIBE_DEEPGRAM_API_KEY=
 VITE_SUPABASE_FUNCTIONS_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co/functions/v1
 ```
@@ -524,7 +536,7 @@ On Windows, the protocol is registered in the registry automatically by `app.set
 
 ## 9. Key security notes for production
 
-1. **Never ship a Deepgram key in the binary.** The current `main.ts` reads `PULSESCRIBE_DEEPGRAM_API_KEY` from the environment, which is fine for dev but gets baked into the binary in a prod build. Instead: add a `get-deepgram-token` Supabase Edge Function that issues short-lived Deepgram tokens and have `main.ts` call it (using the user's Supabase access token to authenticate) before opening the WebSocket.
+1. **Never ship a Deepgram key in the binary.** `main.ts` requests short-lived tokens from the `get-deepgram-token` Supabase Edge Function. `PULSESCRIBE_DEEPGRAM_API_KEY` is only a local development fallback; do not provide it to release builds.
 
 2. **The Supabase anon key is safe to ship.** It is designed to be public and is constrained by Row Level Security policies. Do not confuse it with the service-role key (which must never leave the server).
 

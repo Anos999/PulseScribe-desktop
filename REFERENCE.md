@@ -192,13 +192,21 @@ If isLimitReached:
 
 | Variable | Used by | Required | Notes |
 |---|---|---|---|
-| `PULSESCRIBE_SUPABASE_URL` | `main.ts`, `usageTimer.ts` | ✅ | Supabase project URL |
-| `PULSESCRIBE_SUPABASE_ANON_KEY` | `main.ts`, `usageTimer.ts` | ✅ | Safe to expose (constrained by RLS) |
-| `PULSESCRIBE_SUPABASE_FUNCTIONS_URL` | `main.ts` | ✅ prod | Edge Functions base URL |
+| `PULSESCRIBE_SUPABASE_URL` | `main.ts`, `usageTimer.ts` | ✅ | Embedded in packaged builds; public Supabase project URL |
+| `PULSESCRIBE_SUPABASE_ANON_KEY` | `main.ts`, `usageTimer.ts` | ✅ | Embedded in packaged builds; public anon key constrained by RLS |
+| `PULSESCRIBE_SUPABASE_FUNCTIONS_URL` | `main.ts` | ✅ prod | Embedded Edge Functions base URL |
 | `PULSESCRIBE_DEEPGRAM_API_KEY` | `main.ts` | ❌ prod, ✅ local | Dev fallback — never ship |
 | `VITE_SUPABASE_FUNCTIONS_URL` | `aiService.ts` | ✅ | Same value, VITE_ prefix |
 | `VITE_STRIPE_PRO_LINK` | `FreeTierPaywall.tsx`, `useUsageTimer.ts` | ✅ | Stripe checkout URL for upgrade |
 | `VITE_STRIPE_PLUS_LINK` | `FreeTierPaywall.tsx` | ✅ | Stripe checkout URL for Plus |
+
+The GitHub release workflow requires the four Supabase values above
+(`PULSESCRIBE_SUPABASE_URL`, `PULSESCRIBE_SUPABASE_ANON_KEY`,
+`PULSESCRIBE_SUPABASE_FUNCTIONS_URL`, and `VITE_SUPABASE_FUNCTIONS_URL`) as
+repository Actions secrets. They are public client configuration, not server
+secrets. The app does not require end users to set these environment variables.
+Never include a Supabase service-role key or a Deepgram master key in a desktop
+build.
 
 ### Web app (`pulsescribe-web/.env`)
 

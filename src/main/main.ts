@@ -57,6 +57,10 @@ import {
   setUserContext,
 } from './usageTimer';
 
+declare const __PULSESCRIBE_SUPABASE_URL__: string;
+declare const __PULSESCRIBE_SUPABASE_ANON_KEY__: string;
+declare const __PULSESCRIBE_SUPABASE_FUNCTIONS_URL__: string;
+
 // ---------------------------------------------------------------------------
 // Constants & Environment
 // ---------------------------------------------------------------------------
@@ -66,9 +70,14 @@ const WINDOW_WIDTH = 420;
 const WINDOW_HEIGHT = 800;
 const IS_DEV = process.env.NODE_ENV === 'development';
 
-const SUPABASE_URL = process.env.PULSESCRIBE_SUPABASE_URL ?? '';
-const SUPABASE_ANON_KEY = process.env.PULSESCRIBE_SUPABASE_ANON_KEY ?? '';
-const SUPABASE_FUNCTIONS_URL = process.env.PULSESCRIBE_SUPABASE_FUNCTIONS_URL ?? '';
+const SUPABASE_URL =
+  __PULSESCRIBE_SUPABASE_URL__ || process.env.PULSESCRIBE_SUPABASE_URL || '';
+const SUPABASE_ANON_KEY =
+  __PULSESCRIBE_SUPABASE_ANON_KEY__ || process.env.PULSESCRIBE_SUPABASE_ANON_KEY || '';
+const SUPABASE_FUNCTIONS_URL =
+  __PULSESCRIBE_SUPABASE_FUNCTIONS_URL__ ||
+  process.env.PULSESCRIBE_SUPABASE_FUNCTIONS_URL ||
+  '';
 // DEEPGRAM_API_KEY is intentionally NOT read here anymore.
 // main.ts now calls the get-deepgram-token Edge Function to obtain a short-
 // lived temporary key before each WebSocket session. The master key stays
