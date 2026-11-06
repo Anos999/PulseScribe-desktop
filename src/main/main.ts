@@ -782,7 +782,7 @@ ipcMain.handle(
     try {
       const parsedConfig = JSON.parse(result.data) as LocalApiKeyConfig;
       return { success: true, data: parsedConfig, errorMessage: null };
-    } catch (parseError) {
+    } catch (_parseError) {
       return {
         success: false,
         data: null,

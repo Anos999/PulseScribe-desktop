@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # PulseScribe — Release CI/CD  (updated for electron-vite + Fuses)
 #
-# Trigger : any tag matching v*.*.*
+# Trigger : semantic version tags (v1.2.3 or v1.2.3-beta.1)
 # Matrix  : windows-latest → unsigned portable .exe
 #           macos-latest   → unsigned .dmg (x64 + arm64)
 # Output  : GitHub Release with binaries + Fuses applied
@@ -12,8 +12,8 @@ name: Release
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+      - 'v*.*.*'
+      - 'v*.*.*-*'
 
 concurrency:
   group: release-${{ github.ref }}
@@ -33,9 +33,18 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
 
+      - name: Validate release tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $TAG"
+            exit 1
+          fi
+
       - uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.x'
           cache: 'npm'
 
       - run: npm ci --prefer-offline
@@ -44,7 +53,7 @@ jobs:
 
       - run: npm run lint
 
-      - run: npm run test
+      - run: npm test
         env:
           PULSESCRIBE_SUPABASE_URL: 'https://placeholder.supabase.co'
           PULSESCRIBE_SUPABASE_ANON_KEY: 'placeholder'
@@ -63,13 +72,13 @@ jobs:
           - os: windows-latest
             os-label: Windows x64
             platform-flag: '--win'
-            eb-targets: 'portable'
+            builder-args: '--config.win.target=portable --config.win.verifyUpdateCodeSignature=false'
             artifact-name: win-portable-exe
 
           - os: macos-latest
             os-label: macOS x64 + arm64
             platform-flag: '--mac'
-            eb-targets: 'dmg'
+            builder-args: '--config.mac.target=dmg --config.mac.hardenedRuntime=false --config.mac.gatekeeperAssess=false'
             artifact-name: mac-dmg
 
     runs-on: ${{ matrix.os }}
@@ -80,7 +89,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.x'
           cache: 'npm'
 
       - name: Stamp version from tag
@@ -97,6 +106,9 @@ jobs:
 
       - run: npm ci --prefer-offline
 
+      - name: Install Electron binary
+        run: npx install-electron --no
+
       # electron-vite builds main + preload (with bytecode) + renderer in one command
       - name: Build all processes (electron-vite)
         run: npm run build
@@ -109,13 +121,7 @@ jobs:
       - name: Package binary (electron-builder + Fuses)
         shell: bash
         run: |
-          npx electron-builder ${{ matrix.platform-flag }} \
-            --config.win.target=${{ matrix.eb-targets }} \
-            --config.mac.target=${{ matrix.eb-targets }} \
-            --config.mac.hardenedRuntime=false \
-            --config.mac.gatekeeperAssess=false \
-            --config.win.verifyUpdateCodeSignature=false \
-            --publish never
+          npx electron-builder ${{ matrix.platform-flag }} ${{ matrix.builder-args }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           WIN_CSC_LINK: ''

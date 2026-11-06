@@ -292,7 +292,7 @@ export function OnboardingFlow({
           onClick={onComplete}
           className="text-center text-[11px] text-white/25 transition hover:text-white/50"
         >
-          Skip for now — I'll add a key later
+          Skip for now — I&apos;ll add a key later
         </button>
 
         <StepIndicator current={stepIndex[step]} total={STEP_COUNT} />
@@ -309,7 +309,7 @@ export function OnboardingFlow({
         </svg>
       </div>
       <div>
-        <h2 className="text-[16px] font-bold text-white/95">You're all set!</h2>
+        <h2 className="text-[16px] font-bold text-white/95">You&apos;re all set!</h2>
         <p className="mt-2 text-[12px] leading-relaxed text-white/50">
           Your API key is saved securely. Start a meeting, press{' '}
           <span className="font-medium text-white/70">⏺ Start Recording</span>, and PulseScribe will

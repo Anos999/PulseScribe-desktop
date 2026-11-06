@@ -399,7 +399,7 @@ export function CopilotTab({
             <div>
               <p className="text-[13px] font-medium text-white/40">Ask anything about the meeting</p>
               <p className="mt-1 text-[11px] text-white/20">
-                "What did the client say about the budget?"
+                &quot;What did the client say about the budget?&quot;
               </p>
             </div>
           </div>

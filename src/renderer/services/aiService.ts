@@ -190,7 +190,6 @@ async function streamFromGemini(
   let buffer = '';
 
   try {
-    // eslint-disable-next-line no-constant-condition
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -274,7 +273,6 @@ async function streamFromNvidiaNim(
   let buffer = '';
 
   try {
-    // eslint-disable-next-line no-constant-condition
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -364,7 +362,6 @@ async function streamFromSupabaseEdge(params: StreamChatParams): Promise<void> {
   let buffer = '';
 
   try {
-    // eslint-disable-next-line no-constant-condition
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
