@@ -363,6 +363,13 @@ if any are missing. End users do not need to configure Windows environment
 variables. The Supabase anon key is designed for public clients; never use the
 service-role key here.
 
+Release binaries are published to the public, releases-only repository
+`Anos999/PulseScribe-releases`; it contains only its README, releases, and
+installer assets, while the application source repository remains private. Add
+the desktop repository Actions secret `PULSESCRIBE_RELEASES_REPO_TOKEN` using a
+fine-grained token with Contents read/write access limited to the releases
+repository.
+
 ### Step 11 — Create `.env.example` (safe to commit)
 
 ```bash

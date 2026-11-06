@@ -199,10 +199,9 @@ jobs:
         shell: bash
         run: |
           TAG="${{ github.ref_name }}"
-          VERSION="${TAG#v}"
-          mv artifacts/windows/*.exe "artifacts/windows/PulseScribe-${VERSION}-portable-win-x64.exe"
-          mv artifacts/macos/*x64*.dmg "artifacts/macos/PulseScribe-${VERSION}-mac-x64.dmg"
-          mv artifacts/macos/*arm64*.dmg "artifacts/macos/PulseScribe-${VERSION}-mac-arm64.dmg"
+          mv artifacts/windows/*.exe "artifacts/windows/PulseScribe-portable-win-x64.exe"
+          mv artifacts/macos/*x64*.dmg "artifacts/macos/PulseScribe-mac-x64.dmg"
+          mv artifacts/macos/*arm64*.dmg "artifacts/macos/PulseScribe-mac-arm64.dmg"
           find artifacts/ -type f | sort
 
       - name: Generate release notes
@@ -210,22 +209,10 @@ jobs:
         shell: bash
         run: |
           TAG="${{ github.ref_name }}"
-          PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")
-          RANGE="${PREV_TAG:+${PREV_TAG}..}${TAG}"
-          COMMITS=$(git log "$RANGE" --no-merges --pretty=format:"- \`%h\` %s" 2>/dev/null || echo "- Initial release")
           cat > /tmp/release_notes.md << NOTES
-          ## Changes in ${TAG}
-
-          ${COMMITS}
+          ## PulseScribe ${TAG}
 
           ---
-
-          ### Security hardening in this release
-          - ✅ V8 bytecode compilation (main + preload)
-          - ✅ ASAR integrity validation (Electron Fuses)
-          - ✅ RunAsNode disabled
-          - ✅ NODE_OPTIONS injection blocked
-          - ✅ 120-minute Free Tier limit enforced (local + Supabase sync)
 
           ### Installation
 
@@ -234,12 +221,25 @@ jobs:
           | Windows 10/11 x64 | \`*-portable-win-x64.exe\` | Portable — no install. SmartScreen: More info → Run anyway. |
           | macOS Intel | \`*-mac-x64.dmg\` | Unsigned. Right-click → Open to bypass Gatekeeper. |
           | macOS Apple Silicon | \`*-mac-arm64.dmg\` | Unsigned. Same Gatekeeper note. |
+
+          Source code is maintained in a separate private repository.
           NOTES
           echo "notes_file=/tmp/release_notes.md" >> "$GITHUB_OUTPUT"
+
+      - name: Validate public releases repository token
+        shell: bash
+        env:
+          RELEASES_REPO_TOKEN: ${{ secrets.PULSESCRIBE_RELEASES_REPO_TOKEN }}
+        run: |
+          if [[ -z "$RELEASES_REPO_TOKEN" ]]; then
+            echo "::error::PULSESCRIBE_RELEASES_REPO_TOKEN must be configured with Contents write access to Anos999/PulseScribe-releases."
+            exit 1
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          repository: Anos999/PulseScribe-releases
           tag_name: ${{ github.ref_name }}
           name: PulseScribe ${{ github.ref_name }}
           body_path: ${{ steps.release_notes.outputs.notes_file }}
@@ -251,21 +251,20 @@ jobs:
             artifacts/windows/*.exe
             artifacts/macos/*.dmg
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.PULSESCRIBE_RELEASES_REPO_TOKEN }}
 
       - name: Write job summary
         shell: bash
         run: |
           TAG="${{ github.ref_name }}"
-          VERSION="${TAG#v}"
           cat >> "$GITHUB_STEP_SUMMARY" << SUMMARY
           ## ✅ PulseScribe ${TAG} Released
 
           | Asset | Platform | Security |
           |---|---|---|
-          | \`PulseScribe-${VERSION}-portable-win-x64.exe\` | Windows x64 | V8 bytecode + Fuses ✅ |
-          | \`PulseScribe-${VERSION}-mac-x64.dmg\` | macOS Intel | V8 bytecode + Fuses ✅ |
-          | \`PulseScribe-${VERSION}-mac-arm64.dmg\` | macOS Apple Silicon | V8 bytecode + Fuses ✅ |
+          | \`PulseScribe-portable-win-x64.exe\` | Windows x64 | V8 bytecode + Fuses ✅ |
+          | \`PulseScribe-mac-x64.dmg\` | macOS Intel | V8 bytecode + Fuses ✅ |
+          | \`PulseScribe-mac-arm64.dmg\` | macOS Apple Silicon | V8 bytecode + Fuses ✅ |
 
-          [View Release](https://github.com/${{ github.repository }}/releases/tag/${TAG})
+          [View Release](https://github.com/Anos999/PulseScribe-releases/releases/tag/${TAG})
           SUMMARY
