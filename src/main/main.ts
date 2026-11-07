@@ -550,7 +550,10 @@ async function fetchDeepgramTemporaryKey(accessToken: string | null): Promise<Ip
   }
 
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+    };
     if (accessToken) {
       headers['Authorization'] = `Bearer ${accessToken}`;
     }

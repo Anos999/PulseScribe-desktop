@@ -59,5 +59,8 @@ verify_jwt = false  # We handle JWT verification manually inside the function
 [functions.generate-summary]
 verify_jwt = false
 
+[functions.get-deepgram-token]
+verify_jwt = true
+
 [functions.sync-slack]
 verify_jwt = false

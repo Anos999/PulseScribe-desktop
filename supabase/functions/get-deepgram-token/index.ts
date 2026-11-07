@@ -2,9 +2,8 @@
  * PulseScribe — Supabase Edge Function: get-deepgram-token
  *
  * Issues a short-lived, scope-limited Deepgram temporary API key on demand.
- * The main process calls this endpoint (authenticated with the user's Supabase
- * JWT for Plus/Pro, or unauthenticated for the service-level BYOK proxy path)
- * before opening the WebSocket to api.deepgram.com.
+ * Every caller must provide a valid Supabase user JWT before opening the
+ * WebSocket to api.deepgram.com.
  *
  * Why this matters: Electron apps can be unpacked and their bundled source
  * read trivially. The master DEEPGRAM_API_KEY must never appear in app code.
@@ -76,48 +75,43 @@ Deno.serve(async (req: Request) => {
   }
 
   // ── Auth check ──────────────────────────────────────────────────────────
-  // ALL tiers can call this endpoint — the temporary key is what gets issued
-  // to the client, not the master key. However, we still verify a Supabase
-  // JWT is present for Plus/Pro to confirm the account is valid. For FREE
-  // users who are not logged in, we allow the call anyway (BYOK proxy mode)
-  // because the app itself provides the auth surface (they installed it).
-  //
-  // If you want to require auth for everyone, remove the `isFreeUnauthenticated`
-  // branch and always enforce the JWT check.
-
   const authHeader = req.headers.get('Authorization');
-  let isFreeUnauthenticated = false;
-  let requestedTier = 'FREE';
-
-  if (authHeader?.startsWith('Bearer ')) {
-    const userJwt = authHeader.slice(7);
-    const supabase = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-    );
-
-    const { data: userData, error: authError } = await supabase.auth.getUser(userJwt);
-
-    if (authError || !userData.user) {
-      return new Response(JSON.stringify({ error: 'Invalid or expired token.' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('tier')
-      .eq('id', userData.user.id)
-      .single<UserTierRow>();
-
-    requestedTier = profile?.tier ?? 'FREE';
-  } else {
-    // No auth header — treat as FREE unauthenticated (desktop app user who
-    // hasn't signed up yet).
-    isFreeUnauthenticated = true;
-    requestedTier = 'FREE';
+  if (!authHeader?.startsWith('Bearer ') || authHeader.length <= 'Bearer '.length) {
+    return new Response(JSON.stringify({ error: 'Sign in is required for transcription.' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
+
+  const userJwt = authHeader.slice('Bearer '.length);
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL') ?? '',
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+  );
+
+  const { data: userData, error: authError } = await supabase.auth.getUser(userJwt);
+  if (authError || !userData.user) {
+    return new Response(JSON.stringify({ error: 'Invalid or expired token.' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('tier')
+    .eq('id', userData.user.id)
+    .maybeSingle<UserTierRow>();
+
+  if (profileError) {
+    console.error('[get-deepgram-token] Failed to load caller profile:', profileError.message);
+    return new Response(JSON.stringify({ error: 'Could not load user profile.' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const requestedTier = profile?.tier ?? 'FREE';
 
   // ── Build Deepgram scopes based on tier ─────────────────────────────────
   // PRO users get diarize capability; others get standard transcription only.
@@ -129,7 +123,7 @@ Deno.serve(async (req: Request) => {
   // keep the scope list the same for all tiers — tier enforcement for
   // diarization happens in main.ts buildDeepgramUrl().
 
-  const comment = `pulsescribe-${requestedTier.toLowerCase()}-${isFreeUnauthenticated ? 'anon' : 'auth'}-${Date.now()}`;
+  const comment = `pulsescribe-${requestedTier.toLowerCase()}-auth-${Date.now()}`;
 
   // ── Request temporary key from Deepgram ─────────────────────────────────
   let deepgramResponse: Response;
