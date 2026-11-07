@@ -5,6 +5,7 @@ export interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   tier: UserTier;
+  userId: string | null;
   email: string | null;
   accessToken: string | null;
   slackWebhookUrl: string | null;
@@ -16,6 +17,7 @@ const INITIAL_AUTH_STATE: AuthState = {
   isAuthenticated: false,
   isLoading: true,
   tier: 'FREE',
+  userId: null,
   email: null,
   accessToken: null,
   slackWebhookUrl: null,
@@ -59,6 +61,7 @@ export function useAuth(): UseAuthReturn {
             isAuthenticated: true,
             isLoading: false,
             tier: payload.tier,
+            userId: payload.userId,
             email: payload.email,
             accessToken: payload.accessToken,
             slackWebhookUrl: payload.slackWebhookUrl,
@@ -70,6 +73,7 @@ export function useAuth(): UseAuthReturn {
             isAuthenticated: false,
             isLoading: false,
             tier: 'FREE',
+            userId: null,
             email: null,
             accessToken: null,
             slackWebhookUrl: null,

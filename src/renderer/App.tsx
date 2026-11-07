@@ -212,6 +212,8 @@ export function App(): React.ReactElement {
             minutesUsed={usage.minutesUsed}
             limitMinutes={usage.limitMinutes}
             stripeProLink={usage.stripeProLink}
+            stripePlusLink={usage.stripePlusLink}
+            clientReferenceId={auth.userId}
             onSignIn={() => setShowSettings(true)}
           />
         )}

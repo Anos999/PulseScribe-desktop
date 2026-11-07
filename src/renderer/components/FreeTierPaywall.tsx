@@ -19,6 +19,8 @@ interface FreeTierPaywallProps {
   minutesUsed: number;
   limitMinutes: number;
   stripeProLink: string;
+  stripePlusLink: string;
+  clientReferenceId: string | null;
   onSignIn: () => void;
 }
 
@@ -26,11 +28,20 @@ export function FreeTierPaywall({
   minutesUsed,
   limitMinutes,
   stripeProLink,
+  stripePlusLink,
+  clientReferenceId,
   onSignIn,
 }: FreeTierPaywallProps): React.ReactElement {
+  const withClientReference = (url: string): string => {
+    if (!clientReferenceId) return url;
+    const checkoutUrl = new URL(url);
+    checkoutUrl.searchParams.set('client_reference_id', clientReferenceId);
+    return checkoutUrl.toString();
+  };
+
   return (
     <div
-      className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#0d0f1a]/97 px-5 backdrop-blur-sm animate-fade-in"
+      className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-surface px-5 animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="paywall-title"
@@ -119,7 +130,7 @@ export function FreeTierPaywall({
 
         {/* Primary CTA */}
         <a
-          href={stripeProLink}
+          href={withClientReference(stripeProLink)}
           target="_blank"
           rel="noopener noreferrer"
           className="block w-full rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-center text-[14px] font-bold text-white shadow-glow-indigo transition hover:opacity-90"
@@ -129,7 +140,7 @@ export function FreeTierPaywall({
 
         {/* Secondary: Plus option */}
         <a
-          href={stripeProLink.replace('pro', 'plus')}
+          href={withClientReference(stripePlusLink)}
           target="_blank"
           rel="noopener noreferrer"
           className="block w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-2.5 text-center text-[13px] font-medium text-white/60 transition hover:bg-white/[0.07] hover:text-white/85"

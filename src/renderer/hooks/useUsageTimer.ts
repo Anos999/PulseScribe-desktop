@@ -13,6 +13,10 @@ const STRIPE_PRO_LINK =
   typeof process !== 'undefined'
     ? (import.meta.env?.VITE_STRIPE_PRO_LINK as string | undefined) ?? 'https://pulsescribe.app/#pricing'
     : 'https://pulsescribe.app/#pricing';
+const STRIPE_PLUS_LINK =
+  typeof process !== 'undefined'
+    ? (import.meta.env?.VITE_STRIPE_PLUS_LINK as string | undefined) ?? 'https://pulsescribe.app/#pricing'
+    : 'https://pulsescribe.app/#pricing';
 
 export interface UseUsageTimerReturn {
   minutesUsed: number;
@@ -22,6 +26,7 @@ export interface UseUsageTimerReturn {
   isTimerRunning: boolean;
   percentageUsed: number;
   stripeProLink: string;
+  stripePlusLink: string;
 }
 
 export function useUsageTimer(tier: UserTier): UseUsageTimerReturn {
@@ -76,5 +81,6 @@ export function useUsageTimer(tier: UserTier): UseUsageTimerReturn {
     isTimerRunning: usageState.isTimerRunning,
     percentageUsed,
     stripeProLink: STRIPE_PRO_LINK,
+    stripePlusLink: STRIPE_PLUS_LINK,
   };
 }

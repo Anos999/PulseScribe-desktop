@@ -21,8 +21,8 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background: #191919;
-  color: rgba(255, 255, 255, 0.92);
+  background: #f7f4ec;
+  color: #211f1a;
   font-family: 'Inter', system-ui, sans-serif;
 }
 
@@ -46,12 +46,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 99px;
+  background: #4438ca;
+  border-radius: 0;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: #30269e;
 }
 
 /* ─── Drag Region ──────────────────────────────────────────────────────────── */
@@ -67,18 +67,18 @@ body {
 .prose-dark h1,
 .prose-dark h2,
 .prose-dark h3 {
-  color: rgba(255, 255, 255, 0.92);
+  color: #211f1a;
   font-weight: 600;
   margin-top: 1.2em;
   margin-bottom: 0.4em;
 }
 
 .prose-dark h1 { font-size: 1.05rem; }
-.prose-dark h2 { font-size: 0.95rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.3em; }
+.prose-dark h2 { font-size: 0.95rem; border-bottom: 2px solid #26231e; padding-bottom: 0.3em; }
 .prose-dark h3 { font-size: 0.875rem; }
 
 .prose-dark p {
-  color: rgba(255, 255, 255, 0.72);
+  color: #39352e;
   font-size: 0.8125rem;
   line-height: 1.65;
   margin: 0.5em 0;
@@ -86,7 +86,7 @@ body {
 
 .prose-dark ul,
 .prose-dark ol {
-  color: rgba(255, 255, 255, 0.72);
+  color: #39352e;
   font-size: 0.8125rem;
   line-height: 1.65;
   padding-left: 1.2em;
@@ -96,16 +96,17 @@ body {
 .prose-dark li { margin: 0.2em 0; }
 
 .prose-dark strong {
-  color: rgba(255, 255, 255, 0.92);
+  color: #211f1a;
   font-weight: 600;
 }
 
 .prose-dark code {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.78rem;
-  background: rgba(255, 255, 255, 0.07);
+  background: #f1eee5;
+  border: 1px solid #26231e;
   padding: 0.1em 0.35em;
-  border-radius: 4px;
+  border-radius: 2px;
 }
 
 /* ─── Streaming cursor blink ────────────────────────────────────────────────── */
@@ -119,5 +120,65 @@ body {
   display: inline-block;
   animation: blink 0.8s step-end infinite;
   margin-left: 1px;
-  color: #6366f1;
+  color: #4438ca;
+}
+
+[class*="text-white/"] {
+  color: #514c43 !important;
+}
+
+[class~="text-white"] {
+  color: #211f1a !important;
+}
+
+[class~="text-white/95"],
+[class~="text-white/92"],
+[class~="text-white/90"],
+[class~="text-white/85"] {
+  color: #211f1a !important;
+}
+
+[class~="text-white/80"],
+[class~="text-white/75"],
+[class~="text-white/70"],
+[class~="text-white/65"] {
+  color: #39352e !important;
+}
+
+[class~="text-white/60"],
+[class~="text-white/55"],
+[class~="text-white/50"],
+[class~="text-white/45"] {
+  color: #514c43 !important;
+}
+
+[class~="text-white/40"],
+[class~="text-white/35"],
+[class~="text-white/30"] {
+  color: #625d53 !important;
+}
+
+[class~="text-white/25"],
+[class~="text-white/22"],
+[class~="text-white/20"] {
+  color: #777267 !important;
+}
+
+[class*="border-white"] {
+  border-color: #26231e !important;
+}
+
+[class*="placeholder-white"]::placeholder {
+  color: #777267 !important;
+}
+
+.bg-accent.text-white,
+[class*="bg-accent/"].text-white,
+[class*="bg-gradient-to-"].text-white {
+  color: #fffdf7 !important;
+}
+
+button[class*="bg-accent"],
+a[class*="bg-accent"] {
+  box-shadow: 3px 3px 0 #26231e;
 }

@@ -82,7 +82,7 @@ export function SettingsPanel({
   }, [onLogout]);
 
   return (
-    <div className="absolute inset-0 z-40 flex flex-col bg-[#191919] animate-slide-up">
+    <div className="absolute inset-0 z-40 flex flex-col bg-surface animate-slide-up">
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between border-b border-white/[0.06] px-4 py-3">
         <h2 className="text-[13px] font-semibold text-white/90">Settings</h2>

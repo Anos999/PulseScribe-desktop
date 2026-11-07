@@ -217,6 +217,10 @@ build.
 | `SUPABASE_SERVICE_ROLE_KEY` | ❌ Server-only — never expose |
 | `STRIPE_SECRET_KEY` | ❌ Server-only |
 | `STRIPE_WEBHOOK_SECRET` | ❌ Server-only |
+| `STRIPE_PRICE_ID_PLUS_MONTHLY` | Stripe Price ID for monthly Plus |
+| `STRIPE_PRICE_ID_PLUS_YEARLY` | Stripe Price ID for annual Plus |
+| `STRIPE_PRICE_ID_PRO_MONTHLY` | Stripe Price ID for monthly Pro |
+| `STRIPE_PRICE_ID_PRO_YEARLY` | Stripe Price ID for annual Pro |
 | `NEXT_PUBLIC_STRIPE_PLUS_LINK` | Stripe Payment Link URL |
 | `NEXT_PUBLIC_STRIPE_PRO_LINK` | Stripe Payment Link URL |
 | `NEXT_PUBLIC_GITHUB_OWNER/REPO/APP_VERSION` | For download button URLs |
@@ -375,9 +379,10 @@ The timer uses `60_000ms` intervals. In dev, call `window.pulseAPI.getMinutesUse
 By design, `syncFromSupabase()` runs on every login and overwrites the local store with `Math.max(server, local)`. The user would need to also delete their Supabase account to fully reset — which would terminate their session.
 
 ### Stripe webhook not updating tier
-1. Check `supabase functions logs` — the `stripe-webhook` Vercel route calls `admin_set_user_tier()` via the service role
-2. Confirm `stripe_customer_id` is set on the profile row (requires `checkout.session.completed` handler — Session 8 open item)
-3. Verify `STRIPE_WEBHOOK_SECRET` matches the webhook signing secret in Stripe Dashboard
+1. In Stripe Dashboard, subscribe the webhook endpoint to `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, and `invoice.payment_failed`.
+2. Confirm all four `STRIPE_PRICE_ID_*` variables contain real Stripe Price IDs and the payment links use those prices.
+3. Confirm `stripe_customer_id` is set on the matching profile row after checkout.
+4. Verify `STRIPE_WEBHOOK_SECRET` matches the webhook signing secret in Stripe Dashboard.
 
 ---
 

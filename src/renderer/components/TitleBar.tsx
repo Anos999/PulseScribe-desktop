@@ -26,7 +26,7 @@ export function TitleBar({ isCapturing, elapsedSeconds }: TitleBarProps): React.
 
   return (
     <div
-      className="drag-region flex h-11 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#191919] px-3"
+      className="drag-region flex h-11 shrink-0 items-center justify-between border-b border-white/[0.06] bg-surface px-3"
       role="banner"
     >
       {/* Left: logo + name */}

@@ -26,7 +26,7 @@ export function UpgradeModal({
       aria-modal="true"
       aria-labelledby="upgrade-modal-title"
     >
-      <div className="mx-4 w-full max-w-sm rounded-xl border border-white/10 bg-[#212121] p-6 shadow-2xl">
+      <div className="mx-4 w-full max-w-sm rounded-xl border border-white/10 bg-panel p-6 shadow-card">
         <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-amber-500/15 text-xl">
           🔒
         </div>
