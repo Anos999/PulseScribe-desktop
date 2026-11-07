@@ -2,18 +2,18 @@
  * PulseScribe — Supabase Edge Function: generate-summary
  *
  * Accepts the full meeting transcript, verifies the caller is PLUS or PRO,
- * calls the OpenAI API (non-streaming — summaries are generated in one shot),
+ * calls Groq (non-streaming — summaries are generated in one shot),
  * and returns a clean Markdown executive summary.
  *
  * Deploy:  supabase functions deploy generate-summary
- * Secrets: OPENAI_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ * Secrets: GROQ_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
-const MODEL = 'gpt-4o-mini';
-const MAX_TOKENS = 2048;
+const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const MODEL = 'qwen/qwen3.8-27b';
+const MAX_COMPLETION_TOKENS = 2048;
 const TEMPERATURE = 0.3;
 const MAX_TRANSCRIPT_CHARS = 40000;
 
@@ -52,7 +52,7 @@ interface RequestBody {
   transcript: string;
 }
 
-interface OpenAIResponse {
+interface GroqResponse {
   choices: Array<{
     message: { content: string };
     finish_reason: string;
@@ -149,22 +149,23 @@ Deno.serve(async (req: Request) => {
       ? '…[earlier content trimmed]\n' + body.transcript.slice(-MAX_TRANSCRIPT_CHARS)
       : body.transcript;
 
-  // ── Call OpenAI ─────────────────────────────────────────────────────────
-  const openAIKey = Deno.env.get('OPENAI_API_KEY');
-  if (!openAIKey) {
+  // ── Call Groq ────────────────────────────────────────────────────────────
+  const groqApiKey = Deno.env.get('GROQ_API_KEY');
+  if (!groqApiKey) {
+    console.error('[generate-summary] Missing GROQ_API_KEY secret.');
     return new Response(JSON.stringify({ error: 'AI service is not configured.' }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  let openAIResponse: Response;
+  let groqResponse: Response;
   try {
-    openAIResponse = await fetch(OPENAI_API_URL, {
+    groqResponse = await fetch(GROQ_API_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${openAIKey}`,
+        Authorization: `Bearer ${groqApiKey}`,
       },
       body: JSON.stringify({
         model: MODEL,
@@ -175,32 +176,35 @@ Deno.serve(async (req: Request) => {
             content: `Here is the meeting transcript to summarize:\n\n${transcript}`,
           },
         ],
-        max_tokens: MAX_TOKENS,
+        max_completion_tokens: MAX_COMPLETION_TOKENS,
         temperature: TEMPERATURE,
       }),
     });
   } catch (fetchError) {
-    console.error('[generate-summary] Failed to reach OpenAI:', fetchError);
+    console.error('[generate-summary] Failed to reach Groq:', fetchError);
     return new Response(JSON.stringify({ error: 'Failed to reach AI provider.' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  if (!openAIResponse.ok) {
-    const errorText = await openAIResponse.text().catch(() => 'Unknown error.');
-    console.error('[generate-summary] OpenAI error:', openAIResponse.status, errorText);
+  if (!groqResponse.ok) {
+    const errorText = await groqResponse.text().catch(() => 'Unknown error.');
+    console.error('[generate-summary] Groq error:', errorText);
     return new Response(
-      JSON.stringify({ error: `AI provider error (${openAIResponse.status}).` }),
-      { status: 502, headers: { 'Content-Type': 'application/json' } }
+      JSON.stringify({ error: `AI provider error (${groqResponse.status}).` }),
+      {
+        status: groqResponse.status === 429 ? 429 : 502,
+        headers: { 'Content-Type': 'application/json' },
+      }
     );
   }
 
-  let parsed: OpenAIResponse;
+  let parsed: GroqResponse;
   try {
-    parsed = (await openAIResponse.json()) as OpenAIResponse;
+    parsed = (await groqResponse.json()) as GroqResponse;
   } catch {
-    return new Response(JSON.stringify({ error: 'Malformed response from AI provider.' }), {
+    return new Response(JSON.stringify({ error: 'Malformed response from Groq.' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json' },
     });
@@ -208,7 +212,7 @@ Deno.serve(async (req: Request) => {
 
   const markdown = parsed.choices[0]?.message?.content?.trim();
   if (!markdown) {
-    return new Response(JSON.stringify({ error: 'AI returned an empty summary.' }), {
+    return new Response(JSON.stringify({ error: 'Groq returned an empty summary.' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json' },
     });

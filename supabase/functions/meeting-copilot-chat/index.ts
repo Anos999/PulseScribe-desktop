@@ -2,18 +2,18 @@
  * PulseScribe — Supabase Edge Function: meeting-copilot-chat
  *
  * Authenticates the caller's Supabase JWT, verifies their tier is PLUS or
- * PRO, then streams a response from the hosted AI provider (OpenAI-compatible
- * endpoint) back to the renderer as Server-Sent Events.
+ * PRO, then streams a response from Groq's OpenAI-compatible endpoint back
+ * to the renderer as Server-Sent Events.
  *
  * Deploy:  supabase functions deploy meeting-copilot-chat
- * Secrets: OPENAI_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ * Secrets: GROQ_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
-const MODEL = 'gpt-4o-mini';
-const MAX_TOKENS = 1024;
+const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const MODEL = 'qwen/qwen3.8-27b';
+const MAX_COMPLETION_TOKENS = 1024;
 const TEMPERATURE = 0.4;
 const MAX_TRANSCRIPT_CHARS = 12000;
 
@@ -24,7 +24,7 @@ interface RequestBody {
   conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }>;
 }
 
-interface OpenAIStreamChunk {
+interface GroqStreamChunk {
   choices: Array<{
     delta: { content?: string };
     finish_reason: string | null;
@@ -110,7 +110,7 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  // ── Build OpenAI messages array ─────────────────────────────────────────
+  // ── Build chat messages array ────────────────────────────────────────────
   const truncatedContext = (body.meetingContext ?? '').slice(-MAX_TRANSCRIPT_CHARS);
 
   const systemPrompt = `You are PulseScribe Copilot, an expert AI meeting assistant. You have access to a live transcript of the meeting the user is currently in. Answer questions accurately, concisely, and helpfully based on what has been said. If the answer is not in the transcript, say so clearly.
@@ -118,59 +118,61 @@ Deno.serve(async (req: Request) => {
 Live meeting transcript:
 ${truncatedContext || 'No transcript available yet — the meeting may just be starting.'}`;
 
-  type OpenAIContent = string | Array<{ type: string; text?: string; image_url?: { url: string; detail: string } }>;
+  type ChatContent = string | Array<{ type: string; text?: string; image_url?: { url: string } }>;
 
-  const openAIMessages: Array<{ role: string; content: OpenAIContent }> = [
+  const messages: Array<{ role: string; content: ChatContent }> = [
     { role: 'system', content: systemPrompt },
     ...(body.conversationHistory ?? []).slice(-10),
   ];
 
   // For Pro users: if a screen snapshot was attached, use the vision model
   const isProWithImage = profile.tier === 'PRO' && body.imageDataUrl;
-  const userContent: OpenAIContent = isProWithImage
+  const userContent: ChatContent = isProWithImage
     ? [
         { type: 'text', text: body.message },
         {
           type: 'image_url',
-          image_url: { url: body.imageDataUrl as string, detail: 'low' },
+          image_url: { url: body.imageDataUrl as string },
         },
       ]
     : body.message;
 
-  openAIMessages.push({ role: 'user', content: userContent });
+  messages.push({ role: 'user', content: userContent });
 
-  // ── Call OpenAI streaming API ───────────────────────────────────────────
-  const openAIKey = Deno.env.get('OPENAI_API_KEY');
-  if (!openAIKey) {
+  // ── Call Groq streaming API ──────────────────────────────────────────────
+  const groqApiKey = Deno.env.get('GROQ_API_KEY');
+  if (!groqApiKey) {
+    console.error('[meeting-copilot-chat] Missing GROQ_API_KEY secret.');
     return new Response(JSON.stringify({ error: 'AI service is not configured.' }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
-  const upstreamModel = isProWithImage ? 'gpt-4o' : MODEL;
-
-  const openAIResponse = await fetch(OPENAI_API_URL, {
+  const groqResponse = await fetch(GROQ_API_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${openAIKey}`,
+      Authorization: `Bearer ${groqApiKey}`,
     },
     body: JSON.stringify({
-      model: upstreamModel,
-      messages: openAIMessages,
-      max_tokens: MAX_TOKENS,
+      model: MODEL,
+      messages,
+      max_completion_tokens: MAX_COMPLETION_TOKENS,
       temperature: TEMPERATURE,
       stream: true,
     }),
   });
 
-  if (!openAIResponse.ok || !openAIResponse.body) {
-    const errorText = await openAIResponse.text().catch(() => 'Unknown upstream error.');
-    console.error('[meeting-copilot-chat] OpenAI error:', errorText);
+  if (!groqResponse.ok || !groqResponse.body) {
+    const errorText = await groqResponse.text().catch(() => 'Unknown upstream error.');
+    console.error('[meeting-copilot-chat] Groq error:', errorText);
     return new Response(
-      JSON.stringify({ error: `AI provider error (${openAIResponse.status}).` }),
-      { status: 502, headers: { 'Content-Type': 'application/json' } }
+      JSON.stringify({ error: `AI provider error (${groqResponse.status}).` }),
+      {
+        status: groqResponse.status === 429 ? 429 : 502,
+        headers: { 'Content-Type': 'application/json' },
+      }
     );
   }
 
@@ -181,7 +183,7 @@ ${truncatedContext || 'No transcript available yet — the meeting may just be s
   const decoder = new TextDecoder();
 
   (async () => {
-    const reader = openAIResponse.body!.getReader();
+    const reader = groqResponse.body!.getReader();
     let buffer = '';
 
     try {
@@ -200,7 +202,7 @@ ${truncatedContext || 'No transcript available yet — the meeting may just be s
           if (!jsonText) continue;
 
           try {
-            const chunk = JSON.parse(jsonText) as OpenAIStreamChunk;
+            const chunk = JSON.parse(jsonText) as GroqStreamChunk;
             const token = chunk.choices[0]?.delta?.content;
             if (token) {
               const ssePayload = `data: ${JSON.stringify({ token })}\n\n`;
@@ -214,7 +216,7 @@ ${truncatedContext || 'No transcript available yet — the meeting may just be s
 
       await writer.write(encoder.encode('data: [DONE]\n\n'));
     } catch (streamError) {
-      console.error('[meeting-copilot-chat] Stream relay error:', streamError);
+      console.error('[meeting-copilot-chat] Groq stream relay error:', streamError);
     } finally {
       await writer.close().catch(() => null);
       reader.releaseLock();

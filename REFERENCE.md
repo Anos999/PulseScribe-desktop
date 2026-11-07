@@ -224,7 +224,7 @@ build.
 ### Supabase Edge Function secrets
 
 ```bash
-supabase secrets set OPENAI_API_KEY=sk-...
+supabase secrets set GROQ_API_KEY=your-groq-api-key
 supabase secrets set DEEPGRAM_API_KEY=...
 supabase secrets set DEEPGRAM_PROJECT_ID=...
 supabase secrets set GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID=...
@@ -321,7 +321,7 @@ supabase db push
 |---|---|---|---|
 | Supabase | Auth, DB, Edge Functions | Yes | Dashboard → Settings → API |
 | Deepgram | Real-time transcription | $200 credit | `get-deepgram-token` Edge Function secret |
-| OpenAI | Hosted AI chat + summaries | $5 credit | `OPENAI_API_KEY` Edge Function secret |
+| Groq | Hosted AI chat + summaries (testing) | Free tier, rate-limited | `GROQ_API_KEY` Edge Function secret |
 | Google Gemini | BYOK for FREE users | Yes (Flash) | User's machine, OS keychain |
 | Nvidia NIM | BYOK alternative | 1k calls/mo | User's machine, OS keychain |
 | Slack | PRO team sync | Free | `profiles.slack_webhook_url` (DB) |

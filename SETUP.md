@@ -505,9 +505,23 @@ npx supabase functions deploy sync-slack
 
 Set secrets for the Edge Functions:
 ```bash
-npx supabase secrets set OPENAI_API_KEY=sk-...         # or whichever provider
+npx supabase secrets set GROQ_API_KEY=your-groq-api-key # hosted AI for testing
 npx supabase secrets set DEEPGRAM_API_KEY=...          # for the token-broker pattern
 ```
+
+Copilot chat and executive summaries use Groq's OpenAI-compatible API and the
+`qwen/qwen3.8-27b` model. A Groq free-tier key is suitable for development and
+testing, but quotas are rate-limited and are not a production availability
+guarantee. Groq states that inference data is not retained by default, though
+data may be retained for up to 30 days for reliability or abuse investigations
+unless Zero Data Retention is enabled. Review [Groq's data controls](https://console.groq.com/docs/your-data)
+before sending meeting transcripts. Keep `GROQ_API_KEY` only in Supabase Edge
+Function Secrets; never put it in the desktop app or website environment.
+
+PulseScribe Premium purchases only control the user's PulseScribe subscription
+tier; they do not create or fund an AI provider key. For production, PulseScribe
+must fund provider usage with a server-side key and enforce limits, or offer a
+bring-your-own-key flow.
 
 ---
 
@@ -517,6 +531,7 @@ npx supabase secrets set DEEPGRAM_API_KEY=...          # for the token-broker pa
 |---|---|---|---|
 | Supabase | Auth + profiles DB + Edge Functions | Yes (generous) | https://supabase.com |
 | Deepgram | Real-time transcription (nova-2) | $200 credit on signup | https://console.deepgram.com |
+| Groq | Hosted Copilot + summaries for testing | Free tier, rate-limited | https://console.groq.com/keys |
 | Google Gemini | BYOK AI for Free tier users | Yes (Flash model) | https://aistudio.google.com/app/apikey |
 | Nvidia NIM | BYOK AI alternative for Free tier | Yes (limited) | https://build.nvidia.com |
 
