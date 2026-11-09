@@ -523,6 +523,47 @@ tier; they do not create or fund an AI provider key. For production, PulseScribe
 must fund provider usage with a server-side key and enforce limits, or offer a
 bring-your-own-key flow.
 
+### Razorpay subscription testing (test mode only)
+
+The Stripe checkout integration has been replaced with a Razorpay subscription
+flow that deliberately accepts only Razorpay Test Mode API keys. No live
+payments can be started by this code.
+
+1. In Razorpay Dashboard, switch to **Test Mode** and create monthly Plus and
+   Pro plans for **USD 10.00** and **USD 25.00**. Copy their `plan_...` IDs.
+   The integration checks the plan currency, amount and monthly interval before
+   creating a subscription.
+2. Set these server-only variables in the web app's local `.env` or Vercel
+   Preview environment: `RAZORPAY_KEY_ID` (`rzp_test_...`),
+   `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`,
+   `RAZORPAY_PLAN_ID_PLUS_MONTHLY`, and `RAZORPAY_PLAN_ID_PRO_MONTHLY`.
+   Never place the key secret or webhook secret in the desktop app or commit
+   them to the repository.
+3. Configure a Test Mode webhook at
+   `https://pulsescribe.app/api/razorpay/webhook` for subscription events
+   (`subscription.authenticated`, `subscription.activated`,
+   `subscription.charged`, `subscription.updated`, `subscription.pending`,
+   `subscription.halted`, `subscription.cancelled`, `subscription.paused`,
+   `subscription.resumed`, and `subscription.completed`). Put its signing
+   secret in `RAZORPAY_WEBHOOK_SECRET`.
+4. Apply Supabase migrations through `006_serialize_razorpay_webhooks.sql`.
+   Use a test Supabase project for payment-flow testing. Migrations 004 and 005
+   create the server-maintained subscription mapping and webhook serialization
+   functions.
+5. Set `VITE_PULSESCRIBE_API_URL` to the web app origin when building the
+   desktop app. For local integration testing, use `http://localhost:3000`
+   and run the web app locally with the same test environment variables.
+6. Sign in to the desktop app, start a test subscription, and verify that the
+   webhook updates `profiles.tier` only after Razorpay reports `active`.
+
+The desktop sends only the authenticated Supabase access token and selected
+tier to the server. The server chooses the configured plan ID, creates the
+subscription with a server-derived user reference, and returns a Razorpay
+hosted checkout URL. Webhook signatures are verified against the raw body, and
+the latest subscription status is fetched from Razorpay before changing a
+profile's tier. Live-mode keys remain intentionally unsupported until the
+test flow and account eligibility have been verified.
+
 ---
 
 ## 6. External API accounts you need

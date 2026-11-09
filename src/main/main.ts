@@ -827,6 +827,37 @@ ipcMain.handle(IPC_CHANNELS.TRIGGER_LOGIN_STREAM, async (): Promise<IpcResult<nu
   }
 });
 
+ipcMain.handle(
+  IPC_CHANNELS.OPEN_RAZORPAY_CHECKOUT,
+  async (_event, checkoutUrl: unknown): Promise<IpcResult<null>> => {
+    if (typeof checkoutUrl !== 'string') {
+      return { success: false, data: null, errorMessage: 'Invalid checkout URL.' };
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(checkoutUrl);
+    } catch {
+      return { success: false, data: null, errorMessage: 'Invalid checkout URL.' };
+    }
+
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'rzp.io') {
+      return { success: false, data: null, errorMessage: 'Untrusted checkout URL.' };
+    }
+
+    try {
+      await shell.openExternal(parsedUrl.toString());
+      return { success: true, data: null, errorMessage: null };
+    } catch (error) {
+      return {
+        success: false,
+        data: null,
+        errorMessage: error instanceof Error ? error.message : 'Could not open checkout.',
+      };
+    }
+  }
+);
+
 ipcMain.handle(IPC_CHANNELS.LOGOUT, async (): Promise<IpcResult<null>> => {
   deleteEncryptedFile(SESSION_CACHE_PATH);
   if (supabaseClient) {

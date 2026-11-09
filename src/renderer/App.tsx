@@ -211,9 +211,7 @@ export function App(): React.ReactElement {
           <FreeTierPaywall
             minutesUsed={usage.minutesUsed}
             limitMinutes={usage.limitMinutes}
-            stripeProLink={usage.stripeProLink}
-            stripePlusLink={usage.stripePlusLink}
-            clientReferenceId={auth.userId}
+            accessToken={auth.accessToken}
             onSignIn={() => setShowSettings(true)}
           />
         )}

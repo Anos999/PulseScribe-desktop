@@ -71,8 +71,10 @@ pulsescribe/                                    ← Electron desktop app (root)
 │   ├── config.toml
 │   ├── 📁 migrations/
 │   │   ├── 001_profiles.sql                   ← profiles table, RLS, tier enum, trigger
-│   │   ├── 002_stripe_customer_id.sql          ← stripe_customer_id column
-│   │   └── 003_free_minutes_used.sql           ← free_minutes_used column  [NEW]
+│   │   ├── 002_stripe_customer_id.sql          ← legacy Stripe customer column
+│   │   ├── 003_free_minutes_used.sql           ← free_minutes_used column  [NEW]
+│   │   ├── 005_razorpay_subscriptions.sql      ← server-only Razorpay subscription mapping
+│   │   └── 006_serialize_razorpay_webhooks.sql ← serializes webhook state updates
 │   └── 📁 functions/
 │       ├── get-deepgram-token/index.ts
 │       ├── meeting-copilot-chat/index.ts
@@ -98,7 +100,8 @@ pulsescribe-web/                                ← Next.js web storefront (Verc
     │   │   └── page.tsx                         ← Deep-link auth gateway + protocol redirect
     │   └── 📁 api/
     │       ├── webhook/slack/route.ts            ← PRO Slack relay (JWT + tier gate)
-    │       ├── stripe/webhook/route.ts           ← Tier promotion/demotion on subscription events
+    │       ├── razorpay/subscriptions/route.ts   ← Authenticated Test Mode checkout creation
+    │       ├── razorpay/webhook/route.ts         ← Signature-verified tier updates
     │       └── download/route.ts                 ← OS-aware download redirect proxy
     ├── 📁 components/landing/
     │   ├── Navbar.tsx / Footer.tsx
@@ -197,8 +200,7 @@ If isLimitReached:
 | `PULSESCRIBE_SUPABASE_FUNCTIONS_URL` | `main.ts` | ✅ prod | Embedded Edge Functions base URL |
 | `PULSESCRIBE_DEEPGRAM_API_KEY` | `main.ts` | ❌ prod, ✅ local | Dev fallback — never ship |
 | `VITE_SUPABASE_FUNCTIONS_URL` | `aiService.ts` | ✅ | Same value, VITE_ prefix |
-| `VITE_STRIPE_PRO_LINK` | `FreeTierPaywall.tsx`, `useUsageTimer.ts` | ✅ | Stripe checkout URL for upgrade |
-| `VITE_STRIPE_PLUS_LINK` | `FreeTierPaywall.tsx` | ✅ | Stripe checkout URL for Plus |
+| `VITE_PULSESCRIBE_API_URL` | `FreeTierPaywall.tsx` | ✅ | Website origin for authenticated server-side subscription creation |
 
 The GitHub release workflow requires the four Supabase values above
 (`PULSESCRIBE_SUPABASE_URL`, `PULSESCRIBE_SUPABASE_ANON_KEY`,
@@ -215,14 +217,11 @@ build.
 | `NEXT_PUBLIC_SUPABASE_URL` | Public — safe in browser bundle |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public — constrained by RLS |
 | `SUPABASE_SERVICE_ROLE_KEY` | ❌ Server-only — never expose |
-| `STRIPE_SECRET_KEY` | ❌ Server-only |
-| `STRIPE_WEBHOOK_SECRET` | ❌ Server-only |
-| `STRIPE_PRICE_ID_PLUS_MONTHLY` | Stripe Price ID for monthly Plus |
-| `STRIPE_PRICE_ID_PLUS_YEARLY` | Stripe Price ID for annual Plus |
-| `STRIPE_PRICE_ID_PRO_MONTHLY` | Stripe Price ID for monthly Pro |
-| `STRIPE_PRICE_ID_PRO_YEARLY` | Stripe Price ID for annual Pro |
-| `NEXT_PUBLIC_STRIPE_PLUS_LINK` | Stripe Payment Link URL |
-| `NEXT_PUBLIC_STRIPE_PRO_LINK` | Stripe Payment Link URL |
+| `RAZORPAY_KEY_ID` | Test mode only; server-side |
+| `RAZORPAY_KEY_SECRET` | ❌ Server-only; never expose or commit |
+| `RAZORPAY_WEBHOOK_SECRET` | ❌ Server-only; webhook signature verification |
+| `RAZORPAY_PLAN_ID_PLUS_MONTHLY` | Razorpay test Plan ID for monthly Plus |
+| `RAZORPAY_PLAN_ID_PRO_MONTHLY` | Razorpay test Plan ID for monthly Pro |
 | `NEXT_PUBLIC_GITHUB_OWNER/REPO/APP_VERSION` | For download button URLs |
 
 ### Supabase Edge Function secrets
@@ -307,8 +306,10 @@ git tag v1.1.0-beta.1 && git push origin v1.1.0-beta.1
 | File | What it does |
 |---|---|
 | `001_profiles.sql` | Creates `profiles` table, `user_tier` enum, RLS, `handle_new_user()` trigger, `admin_set_user_tier()` function |
-| `002_stripe_customer_id.sql` | Adds `stripe_customer_id text unique` + index for Stripe webhook resolution |
+| `002_stripe_customer_id.sql` | Legacy Stripe customer column; retained for existing databases |
 | `003_free_minutes_used.sql` | Adds `free_minutes_used integer default 0` + non-negative constraint for timer sync |
+| `005_razorpay_subscriptions.sql` | Creates the RLS-protected subscription mapping table used by server routes |
+| `006_serialize_razorpay_webhooks.sql` | Serializes webhook state updates and atomically recalculates user tiers |
 
 ```bash
 # Apply all at once
@@ -330,7 +331,7 @@ supabase db push
 | Nvidia NIM | BYOK alternative | 1k calls/mo | User's machine, OS keychain |
 | Slack | PRO team sync | Free | `profiles.slack_webhook_url` (DB) |
 | Google OAuth | Sign in | Free | Supabase Auth → Providers → Google |
-| Stripe | Payments, tier management | N/A | `STRIPE_SECRET_KEY` (web server only) |
+| Razorpay | Test subscriptions, signed webhook tier management | No setup/monthly fee; transaction fees apply | Test credentials in web-server environment only |
 
 ---
 
@@ -378,11 +379,12 @@ The timer uses `60_000ms` intervals. In dev, call `window.pulseAPI.getMinutesUse
 ### FREE user bypasses limit by deleting userData
 By design, `syncFromSupabase()` runs on every login and overwrites the local store with `Math.max(server, local)`. The user would need to also delete their Supabase account to fully reset — which would terminate their session.
 
-### Stripe webhook not updating tier
-1. In Stripe Dashboard, subscribe the webhook endpoint to `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, and `invoice.payment_failed`.
-2. Confirm all four `STRIPE_PRICE_ID_*` variables contain real Stripe Price IDs and the payment links use those prices.
-3. Confirm `stripe_customer_id` is set on the matching profile row after checkout.
-4. Verify `STRIPE_WEBHOOK_SECRET` matches the webhook signing secret in Stripe Dashboard.
+### Razorpay test subscription not updating tier
+1. Apply Supabase migrations through `006_serialize_razorpay_webhooks.sql`.
+2. Use Razorpay Dashboard **Test Mode** to create monthly Plus ($10.00 USD) and Pro ($25.00 USD) plans and configure their `plan_...` IDs in the web server environment. The server validates plan currency, amount, and interval.
+3. Configure `RAZORPAY_KEY_ID` with an `rzp_test_...` key, plus the server-only key secret and test webhook secret. The subscription endpoint intentionally rejects live keys.
+4. Configure the Test Mode webhook at `/api/razorpay/webhook` for `subscription.*` events and set its signing secret as `RAZORPAY_WEBHOOK_SECRET`.
+5. Confirm the subscription has a configured plan ID and its signed webhook is processed. Tier access is granted only when Razorpay reports the subscription as `active`.
 
 ---
 
@@ -391,7 +393,7 @@ By design, `syncFromSupabase()` runs on every login and overwrites the local sto
 ```
 □ .env populated with all required variables?
 □ npm run dev starts without errors?
-□ Supabase migrations applied (001 + 002 + 003)?
+□ Supabase migrations applied through 005?
 □ Edge Functions deployed?
 □ Google OAuth redirect URLs include scribeglide://auth?
 □ macOS: Microphone + Screen Recording permission granted?
@@ -405,13 +407,13 @@ By design, `syncFromSupabase()` runs on every login and overwrites the local sto
 
 1. Copy `.env.example` → `.env`, fill all values
 2. `npm install` (desktop) + `npm install` (web)
-3. `supabase db push` — applies all 3 migrations
+3. `supabase db push` — applies all migrations
 4. `supabase functions deploy` — all 4 functions
 5. `supabase secrets set` — all required secrets
 6. Configure Google OAuth in Supabase + Google Cloud
 7. `npm run dev` (desktop) — verify onboarding wizard appears
 8. Add a free Gemini key, press Record, verify 60s timer tick in console
 9. `cd pulsescribe-web && npm run dev` — verify landing page at localhost:3000
-10. Set up Stripe Payment Links → add URLs to both `.env` files
+10. Configure Razorpay Test Mode plans, server-only credentials and subscription webhooks; verify `subscription.activated` updates the profile tier
 11. `npm run dist` — verify Fuses are applied (check console output from afterPack)
 12. `git tag v0.1.0 && git push origin v0.1.0` — verify CI pipeline runs end-to-end

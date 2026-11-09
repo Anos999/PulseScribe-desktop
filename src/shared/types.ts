@@ -114,6 +114,7 @@ export const IPC_CHANNELS = {
   EXPORT_MARKDOWN: 'export:markdown',
   WINDOW_MINIMIZE: 'window:minimize',
   WINDOW_CLOSE: 'window:close',
+  OPEN_RAZORPAY_CHECKOUT: 'billing:open-razorpay-checkout',
   // ── Usage / billing timer (Task 3) ──────────────────────────────────
   GET_MINUTES_USED: 'usage:get-minutes-used',
   MEETING_START_TIMER: 'usage:meeting-start',

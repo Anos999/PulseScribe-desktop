@@ -85,6 +85,8 @@ const pulseAPI = {
   // ---- Window chrome --------------------------------------------------------
   minimizeWindow: (): void => ipcRenderer.send(IPC_CHANNELS.WINDOW_MINIMIZE),
   closeWindow: (): void => ipcRenderer.send(IPC_CHANNELS.WINDOW_CLOSE),
+  openRazorpayCheckout: (url: string): Promise<IpcResult<null>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.OPEN_RAZORPAY_CHECKOUT, url),
 
   // ---- Usage timer (Task 3) -------------------------------------------------
   getMinutesUsed: (): Promise<UsageState> =>

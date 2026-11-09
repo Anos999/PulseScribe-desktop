@@ -13,30 +13,66 @@
  *    may have already upgraded on another device).
  */
 
-import React from 'react';
+import React, { useState } from 'react';
+import type { UserTier } from '@shared/types';
 
 interface FreeTierPaywallProps {
   minutesUsed: number;
   limitMinutes: number;
-  stripeProLink: string;
-  stripePlusLink: string;
-  clientReferenceId: string | null;
+  accessToken: string | null;
   onSignIn: () => void;
 }
 
 export function FreeTierPaywall({
   minutesUsed,
   limitMinutes,
-  stripeProLink,
-  stripePlusLink,
-  clientReferenceId,
+  accessToken,
   onSignIn,
 }: FreeTierPaywallProps): React.ReactElement {
-  const withClientReference = (url: string): string => {
-    if (!clientReferenceId) return url;
-    const checkoutUrl = new URL(url);
-    checkoutUrl.searchParams.set('client_reference_id', clientReferenceId);
-    return checkoutUrl.toString();
+  const [loadingTier, setLoadingTier] = useState<UserTier | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+  const startCheckout = async (tier: 'PLUS' | 'PRO'): Promise<void> => {
+    if (!accessToken) {
+      setCheckoutError('Sign in before starting a subscription.');
+      return;
+    }
+
+    setLoadingTier(tier);
+    setCheckoutError(null);
+    try {
+      const apiBase = import.meta.env.VITE_PULSESCRIBE_API_URL || 'https://pulsescribe.app';
+      const response = await fetch(new URL('/api/razorpay/subscriptions', apiBase), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ tier }),
+      });
+      const result = (await response.json()) as {
+        checkoutUrl?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !result.checkoutUrl) {
+        throw new Error(result.error ?? 'Could not start checkout.');
+      }
+
+      const checkoutUrl = new URL(result.checkoutUrl);
+      if (checkoutUrl.protocol !== 'https:' || checkoutUrl.hostname !== 'rzp.io') {
+        throw new Error('Razorpay returned an untrusted checkout URL.');
+      }
+
+      const openResult = await window.pulseAPI.openRazorpayCheckout(checkoutUrl.toString());
+      if (!openResult.success) {
+        throw new Error(openResult.errorMessage ?? 'Could not open Razorpay checkout.');
+      }
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : 'Could not start checkout.');
+    } finally {
+      setLoadingTier(null);
+    }
   };
 
   return (
@@ -128,25 +164,29 @@ export function FreeTierPaywall({
           </ul>
         </div>
 
-        {/* Primary CTA */}
-        <a
-          href={withClientReference(stripeProLink)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="block w-full rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-center text-[14px] font-bold text-white shadow-glow-indigo transition hover:opacity-90"
-        >
-          Upgrade to Pro — $25/mo →
-        </a>
+        {checkoutError && (
+          <p role="alert" className="text-[12px] text-red-700">
+            {checkoutError}
+          </p>
+        )}
 
-        {/* Secondary: Plus option */}
-        <a
-          href={withClientReference(stripePlusLink)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="block w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-2.5 text-center text-[13px] font-medium text-white/60 transition hover:bg-white/[0.07] hover:text-white/85"
+        <button
+          type="button"
+          onClick={() => void startCheckout('PRO')}
+          disabled={loadingTier !== null}
+          className="block w-full rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-center text-[14px] font-bold text-white shadow-glow-indigo transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
         >
-          Start with Plus — $10/mo
-        </a>
+          {loadingTier === 'PRO' ? 'Preparing checkout…' : 'Upgrade to Pro — $25/mo →'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void startCheckout('PLUS')}
+          disabled={loadingTier !== null}
+          className="block w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-2.5 text-center text-[13px] font-medium text-white/60 transition hover:bg-white/[0.07] hover:text-white/85 disabled:cursor-wait disabled:opacity-60"
+        >
+          {loadingTier === 'PLUS' ? 'Preparing checkout…' : 'Start with Plus — $10/mo'}
+        </button>
 
         {/* Already upgraded? */}
         <button
