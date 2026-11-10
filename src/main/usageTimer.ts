@@ -1,23 +1,19 @@
 /**
  * PulseScribe — Free Tier Usage Timer  (Task 3)
  *
- * Implements the 120-minute local Free Tier limit using electron-store as the
- * local persistent store. On every meeting session start, a setInterval fires
- * every 60 seconds and increments `minutes_used` in the store.
+ * Tracks the 120-minute Free Tier limit in electron-store for responsive UI.
+ * The metered Deepgram proxy owns the authoritative server-side counter.
  *
- * Supabase soft-sync strategy:
- *  - On app init: fetch `free_minutes_used` from the `profiles` row and
- *    overwrite the local store value. This prevents the user from resetting
- *    their counter by deleting the local store file.
- *  - After meeting ends: push the final `minutes_used` back to Supabase.
- *    This is a best-effort write — if it fails (offline), we log and move on.
- *    The local store value is always the authoritative source during a session.
+ * Supabase sync strategy:
+ *  - Read server-metered usage on app init and after a recording ends.
+ *  - Never write usage from the client; only the authenticated proxy may
+ *    update the server-side counter.
  *
  * Design notes:
  *  - Only FREE tier users are subject to the 120-minute cap.
  *    PLUS and PRO users: the timer tracks but never enforces the limit.
- *  - The timer is wall-clock minutes (1 tick = 60 real seconds), not audio
- *    seconds. This is forgiving of brief interruptions.
+ *  - The local display timer counts wall-clock minutes; the proxy meters the
+ *    server-side allowance against the WebSocket session duration.
  *  - electron-store encrypts the store on macOS/Windows via safeStorage;
  *    on Linux it uses a plain JSON file in userData.
  */
@@ -109,11 +105,9 @@ export function setUserContext(userId: string, tier: UserTier): void {
 }
 
 /**
- * On app init or after login: fetch the server-side minutes_used and
- * overwrite the local store. Prevents local file deletion as a reset exploit.
- * If the server value is HIGHER (e.g. the user moved to a new machine), we
- * keep the server value. If it's lower (impossible in normal flow), we keep
- * the local value to be safe.
+ * On app init or after login: fetch the server-side metered minutes and
+ * overwrite the local display cache. The server is authoritative, so removing
+ * or editing the local store cannot restore free transcription time.
  */
 export async function syncFromSupabase(
   accessToken: string,
@@ -127,25 +121,23 @@ export async function syncFromSupabase(
     await client.auth.setSession({ access_token: accessToken, refresh_token: '' });
     const { data, error } = await client
       .from('profiles')
-      .select('free_minutes_used')
+      .select('deepgram_free_minutes_used')
       .eq('id', currentUserId)
-      .single<{ free_minutes_used: number | null }>();
+      .single<{ deepgram_free_minutes_used: number | null }>();
 
     if (error || data === null) {
       console.warn('[usageTimer] Could not fetch server minutes_used:', error?.message);
       return;
     }
 
-    const serverMinutes = data.free_minutes_used ?? 0;
+    const serverMinutes = data.deepgram_free_minutes_used ?? 0;
     const localMinutes = getMinutesUsed();
 
-    // Trust the higher value — server wins unless local is somehow ahead
-    const authoritative = Math.max(serverMinutes, localMinutes);
-    setMinutesUsed(authoritative);
+    setMinutesUsed(serverMinutes);
     store.set('last_synced_at', new Date().toISOString());
 
     console.log(
-      `[usageTimer] Synced from Supabase: server=${serverMinutes} local=${localMinutes} → using ${authoritative}`
+      `[usageTimer] Synced server-metered usage: server=${serverMinutes} local=${localMinutes}`
     );
 
     broadcastState(win);
@@ -155,36 +147,10 @@ export async function syncFromSupabase(
 }
 
 /**
- * After meeting ends: push the current local minutes_used to Supabase.
- * Best-effort — if offline or the write fails we log but do not throw.
+ * After meeting ends: refresh the server-authoritative usage counter.
  */
 export async function syncToSupabase(accessToken: string): Promise<void> {
-  if (!currentUserId) return;
-  const client = getSupabase();
-  if (!client) return;
-
-  const minutesUsed = getMinutesUsed();
-
-  try {
-    await client.auth.setSession({ access_token: accessToken, refresh_token: '' });
-    const { error } = await client
-      .from('profiles')
-      .update({
-        free_minutes_used: minutesUsed,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', currentUserId);
-
-    if (error) {
-      console.warn('[usageTimer] Failed to push minutes to Supabase:', error.message);
-      return;
-    }
-
-    store.set('last_synced_at', new Date().toISOString());
-    console.log(`[usageTimer] Pushed ${minutesUsed} minutes to Supabase for user ${currentUserId}`);
-  } catch (err) {
-    console.warn('[usageTimer] Supabase push error (end-of-meeting):', err);
-  }
+  await syncFromSupabase(accessToken, null);
 }
 
 /**
@@ -223,7 +189,7 @@ export function startTimer(win: BrowserWindow | null): void {
 /**
  * Stop the tick timer.
  * Called when the user stops recording, or when the limit is reached.
- * Returns the final minutes_used for the caller to sync to Supabase.
+ * Returns the locally displayed minutes; only the proxy updates server usage.
  */
 export function stopTimer(win: BrowserWindow | null): number {
   if (tickInterval) {
@@ -233,6 +199,12 @@ export function stopTimer(win: BrowserWindow | null): number {
   isTimerRunning = false;
   broadcastState(win);
   return getMinutesUsed();
+}
+
+export function markFreeLimitReached(win: BrowserWindow | null): void {
+  if (currentTier !== 'FREE') return;
+  setMinutesUsed(FREE_TIER_LIMIT_MINUTES);
+  stopTimer(win);
 }
 
 /**

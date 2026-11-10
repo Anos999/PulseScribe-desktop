@@ -49,6 +49,10 @@ jobs:
 
       - run: npm ci --prefer-offline
 
+      - name: Install Deepgram proxy dependencies
+        run: npm ci --prefer-offline
+        working-directory: deepgram-proxy
+
       - run: npm run typecheck
 
       - run: npm run lint
@@ -57,8 +61,16 @@ jobs:
         env:
           PULSESCRIBE_SUPABASE_URL: 'https://placeholder.supabase.co'
           PULSESCRIBE_SUPABASE_ANON_KEY: 'placeholder'
+          PULSESCRIBE_DEEPGRAM_PROXY_URL: 'https://placeholder.workers.dev'
           VITE_SUPABASE_FUNCTIONS_URL: 'https://placeholder.supabase.co/functions/v1'
-          VITE_STRIPE_PRO_LINK: 'https://pulsescribe.app/#pricing'
+
+      - name: Type-check Deepgram proxy
+        run: npm run typecheck
+        working-directory: deepgram-proxy
+
+      - name: Test Deepgram proxy
+        run: npm test
+        working-directory: deepgram-proxy
 
   # ── Job 2: build ───────────────────────────────────────────────────────────
   build:
@@ -114,10 +126,10 @@ jobs:
         env:
           PULSESCRIBE_SUPABASE_URL: ${{ secrets.PULSESCRIBE_SUPABASE_URL }}
           PULSESCRIBE_SUPABASE_ANON_KEY: ${{ secrets.PULSESCRIBE_SUPABASE_ANON_KEY }}
-          PULSESCRIBE_SUPABASE_FUNCTIONS_URL: ${{ secrets.PULSESCRIBE_SUPABASE_FUNCTIONS_URL }}
+          PULSESCRIBE_DEEPGRAM_PROXY_URL: ${{ secrets.PULSESCRIBE_DEEPGRAM_PROXY_URL }}
           VITE_SUPABASE_FUNCTIONS_URL: ${{ secrets.VITE_SUPABASE_FUNCTIONS_URL }}
         run: |
-          for name in PULSESCRIBE_SUPABASE_URL PULSESCRIBE_SUPABASE_ANON_KEY PULSESCRIBE_SUPABASE_FUNCTIONS_URL VITE_SUPABASE_FUNCTIONS_URL; do
+          for name in PULSESCRIBE_SUPABASE_URL PULSESCRIBE_SUPABASE_ANON_KEY PULSESCRIBE_DEEPGRAM_PROXY_URL VITE_SUPABASE_FUNCTIONS_URL; do
             if [[ -z "${!name}" ]]; then
               echo "::error::$name must be configured as a repository Actions secret before building a release."
               exit 1
@@ -131,9 +143,8 @@ jobs:
           NODE_ENV: production
           PULSESCRIBE_SUPABASE_URL: ${{ secrets.PULSESCRIBE_SUPABASE_URL }}
           PULSESCRIBE_SUPABASE_ANON_KEY: ${{ secrets.PULSESCRIBE_SUPABASE_ANON_KEY }}
-          PULSESCRIBE_SUPABASE_FUNCTIONS_URL: ${{ secrets.PULSESCRIBE_SUPABASE_FUNCTIONS_URL }}
+          PULSESCRIBE_DEEPGRAM_PROXY_URL: ${{ secrets.PULSESCRIBE_DEEPGRAM_PROXY_URL }}
           VITE_SUPABASE_FUNCTIONS_URL: ${{ secrets.VITE_SUPABASE_FUNCTIONS_URL }}
-          VITE_STRIPE_PRO_LINK: ${{ secrets.VITE_STRIPE_PRO_LINK }}
 
       # electron-builder packages + afterPack hook applies Fuses automatically
       - name: Package binary (electron-builder + Fuses)

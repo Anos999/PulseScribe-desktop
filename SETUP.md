@@ -346,18 +346,15 @@ protocols:
 # Supabase public client config — embedded into packaged builds
 PULSESCRIBE_SUPABASE_URL=https://your-project-ref.supabase.co
 PULSESCRIBE_SUPABASE_ANON_KEY=your-supabase-anon-key-here
-PULSESCRIBE_SUPABASE_FUNCTIONS_URL=https://your-project-ref.supabase.co/functions/v1
+PULSESCRIBE_DEEPGRAM_PROXY_URL=https://your-worker.workers.dev
 
 # Vite renderer — must be prefixed VITE_ to be inlined at build time
 VITE_SUPABASE_FUNCTIONS_URL=https://your-project-ref.supabase.co/functions/v1
-
-# Local development fallback only; never provide this to a release build.
-PULSESCRIBE_DEEPGRAM_API_KEY=
 ```
 
 For GitHub releases, configure the repository Actions secrets
 `PULSESCRIBE_SUPABASE_URL`, `PULSESCRIBE_SUPABASE_ANON_KEY`,
-`PULSESCRIBE_SUPABASE_FUNCTIONS_URL`, and `VITE_SUPABASE_FUNCTIONS_URL`.
+`PULSESCRIBE_DEEPGRAM_PROXY_URL`, and `VITE_SUPABASE_FUNCTIONS_URL`.
 The release workflow embeds these public client values into the app and stops
 if any are missing. End users do not need to configure Windows environment
 variables. The Supabase anon key is designed for public clients; never use the
@@ -375,8 +372,7 @@ repository.
 ```bash
 PULSESCRIBE_SUPABASE_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co
 PULSESCRIBE_SUPABASE_ANON_KEY=
-PULSESCRIBE_SUPABASE_FUNCTIONS_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co/functions/v1
-PULSESCRIBE_DEEPGRAM_API_KEY=
+PULSESCRIBE_DEEPGRAM_PROXY_URL=https://your-worker.workers.dev
 VITE_SUPABASE_FUNCTIONS_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co/functions/v1
 ```
 
@@ -506,8 +502,58 @@ npx supabase functions deploy sync-slack
 Set secrets for the Edge Functions:
 ```bash
 npx supabase secrets set GROQ_API_KEY=your-groq-api-key # hosted AI for testing
-npx supabase secrets set DEEPGRAM_API_KEY=...          # for the token-broker pattern
 ```
+
+The retired `get-deepgram-token` endpoint must return HTTP 410 for strict
+server-side enforcement. Deploy that disabled function only as part of the
+proxy cutover below: it prevents old desktop builds from bypassing metering,
+but also prevents those builds from transcribing.
+
+### Metered Deepgram WebSocket proxy
+
+The desktop sends audio through a Cloudflare Worker and Durable Object before
+it reaches Deepgram. The proxy authenticates the Supabase session, allows one
+active transcription session per account, and closes free-tier streams at the
+server-metered 120-minute limit. Audio therefore passes through Cloudflare as
+well as Deepgram; disclose this in the product privacy information before
+shipping.
+
+1. Apply `supabase/migrations/007_metered_deepgram_sessions.sql` to the linked
+   Supabase project (`npx supabase db push`).
+2. Create a least-privilege Deepgram API key that can perform transcription.
+   Do not grant project or API-key management permissions.
+3. From `deepgram-proxy`, install Wrangler and authenticate:
+   ```bash
+   npm install
+   npx wrangler login
+   ```
+4. Set the Worker secrets from the proxy directory. Enter each value at the
+   prompt; do not put secret values in source or commit them:
+   ```bash
+   npx wrangler secret put SUPABASE_ANON_KEY
+   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+   npx wrangler secret put DEEPGRAM_API_KEY
+   ```
+   Set `SUPABASE_URL` in `deepgram-proxy/wrangler.toml` to the linked project's
+   HTTPS base URL before deploying; this URL is public configuration.
+5. Deploy and note the resulting `workers.dev` URL:
+   ```bash
+   npm run deploy
+   ```
+   Set `PULSESCRIBE_DEEPGRAM_PROXY_URL` to that HTTPS URL in local desktop
+   builds and in the desktop repository's GitHub Actions secrets.
+6. As a coordinated cutover, deploy the disabled `get-deepgram-token` function
+   and release the updated desktop app. Older desktop builds will stop
+   transcribing when the endpoint is disabled. Until it is disabled, old builds
+   can still bypass metering. Remove the old Deepgram key and project ID from
+   Supabase secrets once no other function uses them.
+7. Test a free account at the quota boundary, a PLUS/PRO account, a rejected
+   second simultaneous session, provider disconnects, and app shutdown. Verify
+   `profiles.deepgram_free_minutes_used` increments only from proxy calls.
+
+Cloudflare Durable Objects have plan-specific request and compute limits.
+Review current Cloudflare pricing and limits before launch; reaching a plan
+limit can make transcription fail.
 
 Copilot chat and executive summaries use Groq's OpenAI-compatible API and the
 `qwen/qwen3.8-27b` model. A Groq free-tier key is suitable for development and
@@ -546,15 +592,24 @@ payments can be started by this code.
    `subscription.halted`, `subscription.cancelled`, `subscription.paused`,
    `subscription.resumed`, and `subscription.completed`). Put its signing
    secret in `RAZORPAY_WEBHOOK_SECRET`.
-4. Apply Supabase migrations through `006_serialize_razorpay_webhooks.sql`.
-   Use a test Supabase project for payment-flow testing. Migrations 004 and 005
-   create the server-maintained subscription mapping and webhook serialization
-   functions.
+4. Apply Supabase migrations through
+   `009_razorpay_cancellation_state.sql`. Use a test Supabase project for
+   payment flow testing. Migrations 005 and 006 create Razorpay subscription
+   storage and serialized webhook processing; migration 007 adds server-metered
+   transcription sessions; migration 008 serializes checkout creation per
+   account; migration 009 stores cancellation-at-period-end state for
+   self-service subscription management.
 5. Set `VITE_PULSESCRIBE_API_URL` to the web app origin when building the
    desktop app. For local integration testing, use `http://localhost:3000`
    and run the web app locally with the same test environment variables.
 6. Sign in to the desktop app, start a test subscription, and verify that the
    webhook updates `profiles.tier` only after Razorpay reports `active`.
+
+Paid users can stop renewal from **Settings → Subscription renewal** in the
+desktop app. Cancellation is scheduled for the end of the current billing
+period, so access remains active until Razorpay confirms the subscription is
+cancelled. Deploy web changes and apply migration 009 before distributing the
+desktop build that exposes this control.
 
 The desktop sends only the authenticated Supabase access token and selected
 tier to the server. The server chooses the configured plan ID, creates the
@@ -599,7 +654,7 @@ On Windows, the protocol is registered in the registry automatically by `app.set
 
 ## 9. Key security notes for production
 
-1. **Never ship a Deepgram key in the binary.** `main.ts` requests short-lived tokens from the `get-deepgram-token` Supabase Edge Function. `PULSESCRIBE_DEEPGRAM_API_KEY` is only a local development fallback; do not provide it to release builds.
+1. **Never ship a Deepgram key in the binary.** The desktop connects to the authenticated metered Cloudflare Worker. Keep the Deepgram API key and Supabase service-role key only in Worker secrets. The legacy `get-deepgram-token` function returns HTTP 410.
 
 2. **The Supabase anon key is safe to ship.** It is designed to be public and is constrained by Row Level Security policies. Do not confuse it with the service-role key (which must never leave the server).
 

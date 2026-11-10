@@ -222,6 +222,7 @@ export function App(): React.ReactElement {
         <SettingsPanel
           tier={auth.tier}
           email={auth.email}
+          accessToken={auth.accessToken}
           isAuthenticated={auth.isAuthenticated}
           localApiKeyConfig={auth.localApiKeyConfig}
           onLogin={login}

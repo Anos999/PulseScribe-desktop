@@ -50,6 +50,10 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline
 
+      - name: Install Deepgram proxy dependencies
+        run: npm ci --prefer-offline
+        working-directory: deepgram-proxy
+
       - name: Install Electron binary
         run: npx install-electron --no
 
@@ -64,11 +68,23 @@ jobs:
         env:
           PULSESCRIBE_SUPABASE_URL: 'https://placeholder.supabase.co'
           PULSESCRIBE_SUPABASE_ANON_KEY: 'placeholder_anon_key'
+          PULSESCRIBE_DEEPGRAM_PROXY_URL: 'http://127.0.0.1:8787'
           VITE_SUPABASE_FUNCTIONS_URL: 'https://placeholder.supabase.co/functions/v1'
+
+      - name: Type-check Deepgram proxy
+        run: npm run typecheck
+        working-directory: deepgram-proxy
+
+      - name: Test Deepgram proxy
+        run: npm test
+        working-directory: deepgram-proxy
 
       - name: Production build (main, preload, and renderer)
         run: npm run build
         env:
+          PULSESCRIBE_SUPABASE_URL: 'https://placeholder.supabase.co'
+          PULSESCRIBE_SUPABASE_ANON_KEY: 'placeholder_anon_key'
+          PULSESCRIBE_DEEPGRAM_PROXY_URL: 'http://127.0.0.1:8787'
           VITE_SUPABASE_FUNCTIONS_URL: 'https://placeholder.supabase.co/functions/v1'
           NODE_ENV: production
 

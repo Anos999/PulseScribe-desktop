@@ -73,13 +73,21 @@ pulsescribe/                                    ← Electron desktop app (root)
 │   │   ├── 001_profiles.sql                   ← profiles table, RLS, tier enum, trigger
 │   │   ├── 002_stripe_customer_id.sql          ← legacy Stripe customer column
 │   │   ├── 003_free_minutes_used.sql           ← free_minutes_used column  [NEW]
+│   │   ├── 004_prevent_free_minutes_decrease.sql ← prevents client resets
 │   │   ├── 005_razorpay_subscriptions.sql      ← server-only Razorpay subscription mapping
-│   │   └── 006_serialize_razorpay_webhooks.sql ← serializes webhook state updates
+│   │   ├── 006_serialize_razorpay_webhooks.sql ← serializes webhook state updates
+│   │   ├── 007_metered_deepgram_sessions.sql  ← server-authoritative transcription quota
+│   │   ├── 008_serialize_razorpay_checkouts.sql ← prevents concurrent duplicate checkout creation
+│   │   └── 009_razorpay_cancellation_state.sql ← tracks scheduled subscription cancellation
 │   └── 📁 functions/
 │       ├── get-deepgram-token/index.ts
 │       ├── meeting-copilot-chat/index.ts
 │       ├── generate-summary/index.ts
 │       └── sync-slack/index.ts
+│
+├── 📁 deepgram-proxy/
+│   ├── wrangler.toml
+│   └── src/index.ts                            ← Authenticated metered Worker + Durable Object
 │
 └── 📁 tests/
     ├── unit/
@@ -119,7 +127,7 @@ pulsescribe-web/                                ← Next.js web storefront (Verc
         └── index.ts                              ← All shared web TypeScript types
 ```
 
-**Totals (Session 8):** Desktop: 49 files · Web: 28 files · **77 files total**
+**Totals:** Desktop and web files evolve independently; see the tree above for current major components.
 
 ---
 
@@ -165,10 +173,16 @@ Meeting ends (STOP_CAPTURE IPC)
     │
     ├── stopTimer()
     └── syncToSupabase(accessToken)
-            └── UPDATE profiles SET free_minutes_used = n WHERE id = userId
+            └── SELECT deepgram_free_minutes_used FROM profiles
+
+The Cloudflare Worker meters the live WebSocket session and is the only writer
+of `deepgram_free_minutes_used`. The desktop timer is only a local display;
+clearing it cannot restore server-authorized transcription time.
 ```
 
-**Exploit prevention:** On app init + after login, `syncFromSupabase()` reads the server value and takes `Math.max(server, local)`. Deleting the local `electron-store` file resets local to 0, but the next login overwrites it with the server value immediately.
+**Enforcement:** The proxy validates the Supabase session, opens a single
+metered session per account, and closes free-tier streams at 120 server-billed
+minutes. The client cannot write the authoritative counter.
 
 ### Task 4 — UI Paywall Enforcement
 
@@ -197,18 +211,16 @@ If isLimitReached:
 |---|---|---|---|
 | `PULSESCRIBE_SUPABASE_URL` | `main.ts`, `usageTimer.ts` | ✅ | Embedded in packaged builds; public Supabase project URL |
 | `PULSESCRIBE_SUPABASE_ANON_KEY` | `main.ts`, `usageTimer.ts` | ✅ | Embedded in packaged builds; public anon key constrained by RLS |
-| `PULSESCRIBE_SUPABASE_FUNCTIONS_URL` | `main.ts` | ✅ prod | Embedded Edge Functions base URL |
-| `PULSESCRIBE_DEEPGRAM_API_KEY` | `main.ts` | ❌ prod, ✅ local | Dev fallback — never ship |
+| `PULSESCRIBE_DEEPGRAM_PROXY_URL` | `main.ts` | ✅ | HTTPS URL of the metered Cloudflare Worker |
 | `VITE_SUPABASE_FUNCTIONS_URL` | `aiService.ts` | ✅ | Same value, VITE_ prefix |
 | `VITE_PULSESCRIBE_API_URL` | `FreeTierPaywall.tsx` | ✅ | Website origin for authenticated server-side subscription creation |
 
-The GitHub release workflow requires the four Supabase values above
-(`PULSESCRIBE_SUPABASE_URL`, `PULSESCRIBE_SUPABASE_ANON_KEY`,
-`PULSESCRIBE_SUPABASE_FUNCTIONS_URL`, and `VITE_SUPABASE_FUNCTIONS_URL`) as
-repository Actions secrets. They are public client configuration, not server
-secrets. The app does not require end users to set these environment variables.
-Never include a Supabase service-role key or a Deepgram master key in a desktop
-build.
+The GitHub release workflow requires `PULSESCRIBE_SUPABASE_URL`,
+`PULSESCRIBE_SUPABASE_ANON_KEY`, `PULSESCRIBE_DEEPGRAM_PROXY_URL`, and
+`VITE_SUPABASE_FUNCTIONS_URL` as repository Actions secrets. These are client
+configuration, not credentials. The app does not require end users to set
+these variables. Never include a Supabase service-role key or Deepgram API key
+in a desktop build.
 
 ### Web app (`pulsescribe-web/.env`)
 
@@ -228,8 +240,6 @@ build.
 
 ```bash
 supabase secrets set GROQ_API_KEY=your-groq-api-key
-supabase secrets set DEEPGRAM_API_KEY=...
-supabase secrets set DEEPGRAM_PROJECT_ID=...
 supabase secrets set GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID=...
 supabase secrets set GOTRUE_EXTERNAL_GOOGLE_SECRET=...
 ```
@@ -281,13 +291,16 @@ npx vercel --prod              # Deploy to Vercel
 supabase login
 supabase link --project-ref YOUR_REF
 supabase db push               # applies all migrations in order
-supabase functions deploy get-deepgram-token
 supabase functions deploy meeting-copilot-chat
 supabase functions deploy generate-summary
 supabase functions deploy sync-slack
 supabase functions logs meeting-copilot-chat --tail
 supabase secrets list
 ```
+
+`get-deepgram-token` is retired. Deploy its HTTP 410 response only during the
+coordinated cutover to the metered Deepgram proxy; this also stops older desktop
+builds from transcribing.
 
 ### Git / Release
 
@@ -308,8 +321,12 @@ git tag v1.1.0-beta.1 && git push origin v1.1.0-beta.1
 | `001_profiles.sql` | Creates `profiles` table, `user_tier` enum, RLS, `handle_new_user()` trigger, `admin_set_user_tier()` function |
 | `002_stripe_customer_id.sql` | Legacy Stripe customer column; retained for existing databases |
 | `003_free_minutes_used.sql` | Adds `free_minutes_used integer default 0` + non-negative constraint for timer sync |
+| `004_prevent_free_minutes_decrease.sql` | Prevents authenticated clients from resetting their legacy usage counter |
 | `005_razorpay_subscriptions.sql` | Creates the RLS-protected subscription mapping table used by server routes |
 | `006_serialize_razorpay_webhooks.sql` | Serializes webhook state updates and atomically recalculates user tiers |
+| `007_metered_deepgram_sessions.sql` | Adds server-owned usage totals and atomic session metering for the proxy |
+| `008_serialize_razorpay_checkouts.sql` | Adds a short-lived per-account lock so concurrent requests cannot create duplicate Razorpay checkouts |
+| `009_razorpay_cancellation_state.sql` | Records when a subscription is scheduled to stop renewing at period end |
 
 ```bash
 # Apply all at once
@@ -325,7 +342,8 @@ supabase db push
 | Service | Purpose | Free tier | Key location |
 |---|---|---|---|
 | Supabase | Auth, DB, Edge Functions | Yes | Dashboard → Settings → API |
-| Deepgram | Real-time transcription | $200 credit | `get-deepgram-token` Edge Function secret |
+| Deepgram | Real-time transcription | $200 credit | Cloudflare Worker secret |
+| Cloudflare Workers | Authenticated, metered Deepgram WebSocket proxy | Free plan has daily limits | Worker secrets; never desktop config |
 | Groq | Hosted AI chat + summaries (testing) | Free tier, rate-limited | `GROQ_API_KEY` Edge Function secret |
 | Google Gemini | BYOK for FREE users | Yes (Flash) | User's machine, OS keychain |
 | Nvidia NIM | BYOK alternative | 1k calls/mo | User's machine, OS keychain |
@@ -349,6 +367,10 @@ supabase db push
 | Advanced diarization | ❌ | ❌ | ✅ |
 | Screen context snapshots | ❌ | ❌ | ✅ |
 | Slack sync | ❌ | ❌ | ✅ |
+
+Paid subscriptions can be scheduled to stop renewing at the end of the current
+billing period from desktop Settings. Razorpay webhooks remain authoritative
+for when paid access ends.
 
 **Paywall layers (defence in depth):**
 1. Main process: `START_CAPTURE` blocked if `getUsageState().isLimitReached`
@@ -377,7 +399,9 @@ The `afterPack.js` hook logs the expected path. Run `ls -la release/` to see wha
 The timer uses `60_000ms` intervals. In dev, call `window.pulseAPI.getMinutesUsed()` in the browser console to check the current state. Use `_devResetTimer()` (dev-only) by importing `usageTimer` directly in a test.
 
 ### FREE user bypasses limit by deleting userData
-By design, `syncFromSupabase()` runs on every login and overwrites the local store with `Math.max(server, local)`. The user would need to also delete their Supabase account to fully reset — which would terminate their session.
+The local timer is display-only. The metered proxy checks the server-side
+Supabase counter when authorizing each session, so clearing `userData` cannot
+restore transcription time.
 
 ### Razorpay test subscription not updating tier
 1. Apply Supabase migrations through `006_serialize_razorpay_webhooks.sql`.

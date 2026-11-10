@@ -33,8 +33,8 @@ export default defineConfig({
       __PULSESCRIBE_SUPABASE_ANON_KEY__: JSON.stringify(
         process.env.PULSESCRIBE_SUPABASE_ANON_KEY ?? ''
       ),
-      __PULSESCRIBE_SUPABASE_FUNCTIONS_URL__: JSON.stringify(
-        process.env.PULSESCRIBE_SUPABASE_FUNCTIONS_URL ?? ''
+      __PULSESCRIBE_DEEPGRAM_PROXY_URL__: JSON.stringify(
+        process.env.PULSESCRIBE_DEEPGRAM_PROXY_URL ?? ''
       ),
     },
     plugins: [externalizeDepsPlugin({ exclude: ['electron-store'] })],

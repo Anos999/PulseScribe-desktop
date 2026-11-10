@@ -15,12 +15,10 @@
  *    have to re-authenticate every launch.
  *
  * NOTE ON SECRETS: This file never embeds a Deepgram, Slack, or Supabase
- * *service* key. The Supabase anon/public key is safe to ship (it is
- * designed to be public and is constrained by Row Level Security). The
- * Deepgram key used here is the user's own BYOK-style key configured per
- * environment variable for local/dev builds — see README "Production
- * Hardening" note about proxying Deepgram through a token-broker Edge
- * Function for a real production release.
+ * service key. The Supabase anon/public key is safe to ship because it is
+ * designed to be public and constrained by Row Level Security. Transcription
+ * uses the authenticated, metered Deepgram proxy; its provider key stays on
+ * the server.
  */
 
 import {
@@ -51,6 +49,7 @@ import {
 import {
   startTimer,
   stopTimer,
+  markFreeLimitReached,
   getUsageState,
   syncFromSupabase,
   syncToSupabase,
@@ -59,7 +58,7 @@ import {
 
 declare const __PULSESCRIBE_SUPABASE_URL__: string;
 declare const __PULSESCRIBE_SUPABASE_ANON_KEY__: string;
-declare const __PULSESCRIBE_SUPABASE_FUNCTIONS_URL__: string;
+declare const __PULSESCRIBE_DEEPGRAM_PROXY_URL__: string;
 
 // ---------------------------------------------------------------------------
 // Constants & Environment
@@ -74,17 +73,10 @@ const SUPABASE_URL =
   __PULSESCRIBE_SUPABASE_URL__ || process.env.PULSESCRIBE_SUPABASE_URL || '';
 const SUPABASE_ANON_KEY =
   __PULSESCRIBE_SUPABASE_ANON_KEY__ || process.env.PULSESCRIBE_SUPABASE_ANON_KEY || '';
-const SUPABASE_FUNCTIONS_URL =
-  __PULSESCRIBE_SUPABASE_FUNCTIONS_URL__ ||
-  process.env.PULSESCRIBE_SUPABASE_FUNCTIONS_URL ||
+const DEEPGRAM_PROXY_URL =
+  __PULSESCRIBE_DEEPGRAM_PROXY_URL__ ||
+  process.env.PULSESCRIBE_DEEPGRAM_PROXY_URL ||
   '';
-// DEEPGRAM_API_KEY is intentionally NOT read here anymore.
-// main.ts now calls the get-deepgram-token Edge Function to obtain a short-
-// lived temporary key before each WebSocket session. The master key stays
-// server-side and never appears in the distributed binary.
-// For local dev without a deployed Edge Function, set
-// PULSESCRIBE_DEEPGRAM_API_KEY as a fallback (dev only, never ship this).
-const DEEPGRAM_DEV_FALLBACK_KEY = process.env.PULSESCRIBE_DEEPGRAM_API_KEY ?? '';
 
 const USER_DATA_DIR = app.getPath('userData');
 const SESSION_CACHE_PATH = path.join(USER_DATA_DIR, 'session.cache.enc');
@@ -510,8 +502,19 @@ function broadcastAuthSuccess(payload: AuthSessionPayload): void {
 // Deepgram WebSocket transcription engine
 // ---------------------------------------------------------------------------
 
-function buildDeepgramUrl(tier: UserTier): string {
-  const baseUrl = 'wss://api.deepgram.com/v1/listen';
+function buildDeepgramProxyUrl(tier: UserTier): string {
+  if (!DEEPGRAM_PROXY_URL) {
+    throw new Error('Deepgram proxy is not configured for this build.');
+  }
+  const url = new URL('/v1/listen', DEEPGRAM_PROXY_URL);
+  if (url.protocol === 'https:') {
+    url.protocol = 'wss:';
+  } else if (url.protocol === 'http:') {
+    url.protocol = 'ws:';
+  } else if (url.protocol !== 'wss:' && url.protocol !== 'ws:') {
+    throw new Error('Deepgram proxy URL must use HTTPS or WSS.');
+  }
+
   const params = new URLSearchParams({
     model: 'nova-2',
     encoding: 'linear16',
@@ -526,88 +529,29 @@ function buildDeepgramUrl(tier: UserTier): string {
     params.append('diarize', 'true');
   }
 
-  return `${baseUrl}?${params.toString()}`;
-}
-
-/**
- * Fetch a short-lived Deepgram temporary key from the token-broker Edge
- * Function. Falls back to the local dev key if the Edge Function URL is not
- * configured (local development without a deployed Supabase project).
- */
-async function fetchDeepgramTemporaryKey(accessToken: string | null): Promise<IpcResult<string>> {
-  // Dev fallback: if no Edge Function URL configured, use the local env key.
-  if (!SUPABASE_FUNCTIONS_URL) {
-    if (!DEEPGRAM_DEV_FALLBACK_KEY) {
-      return {
-        success: false,
-        data: null,
-        errorMessage:
-          'Transcription not configured. Set PULSESCRIBE_SUPABASE_FUNCTIONS_URL (or PULSESCRIBE_DEEPGRAM_API_KEY for local dev).',
-      };
-    }
-    console.warn('[main] Using local DEEPGRAM dev fallback key — do not ship this build.');
-    return { success: true, data: DEEPGRAM_DEV_FALLBACK_KEY, errorMessage: null };
-  }
-
-  try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      apikey: SUPABASE_ANON_KEY,
-    };
-    if (accessToken) {
-      headers['Authorization'] = `Bearer ${accessToken}`;
-    }
-
-    const response = await fetch(`${SUPABASE_FUNCTIONS_URL}/get-deepgram-token`, {
-      method: 'POST',
-      headers,
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text().catch(() => 'Unknown error');
-      return {
-        success: false,
-        data: null,
-        errorMessage: `Token broker error (${response.status}): ${errorBody}`,
-      };
-    }
-
-    const data = await response.json() as { temporaryKey: string; expiresAt: string };
-    if (!data.temporaryKey) {
-      return { success: false, data: null, errorMessage: 'Token broker returned no key.' };
-    }
-
-    return { success: true, data: data.temporaryKey, errorMessage: null };
-  } catch (error) {
-    return {
-      success: false,
-      data: null,
-      errorMessage: error instanceof Error ? error.message : 'Failed to fetch Deepgram token.',
-    };
-  }
+  url.search = params.toString();
+  return url.toString();
 }
 
 async function openDeepgramSocket(tier: UserTier, accessToken: string | null): Promise<IpcResult<null>> {
-  if (deepgramSocket && deepgramSocket.readyState === WebSocket.OPEN) {
+  if (deepgramSocket?.readyState === WebSocket.OPEN) {
     return { success: true, data: null, errorMessage: null };
   }
-
-  const tokenResult = await fetchDeepgramTemporaryKey(accessToken);
-  if (!tokenResult.success || !tokenResult.data) {
-    return { success: false, data: null, errorMessage: tokenResult.errorMessage };
+  if (!accessToken) {
+    return { success: false, data: null, errorMessage: 'Sign in is required for transcription.' };
   }
 
-  const resolvedKey = tokenResult.data;
-
+  let socket: WebSocket | null = null;
   try {
-    deepgramSocket = new WebSocket(buildDeepgramUrl(tier), {
-      headers: {
-        Authorization: `Token ${resolvedKey}`,
-      },
+    const connection = new WebSocket(buildDeepgramProxyUrl(tier), {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      handshakeTimeout: 15_000,
     });
+    socket = connection;
+    deepgramSocket = connection;
 
-    deepgramSocket.on('open', () => {
-      console.log('[main] Deepgram WebSocket connection established.');
+    connection.on('open', () => {
+      console.log('[main] Metered Deepgram proxy connection established.');
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IPC_CHANNELS.CAPTURE_STATE_CHANGED, {
           isCapturing: true,
@@ -618,7 +562,7 @@ async function openDeepgramSocket(tier: UserTier, accessToken: string | null): P
       }
     });
 
-    deepgramSocket.on('message', (rawMessage: WebSocket.RawData) => {
+    connection.on('message', (rawMessage: WebSocket.RawData) => {
       try {
         const parsed = JSON.parse(rawMessage.toString()) as DeepgramResponse;
         const segment = mapDeepgramResponseToSegment(parsed, tier);
@@ -630,8 +574,20 @@ async function openDeepgramSocket(tier: UserTier, accessToken: string | null): P
       }
     });
 
-    deepgramSocket.on('error', (socketError: Error) => {
-      console.error('[main] Deepgram WebSocket error:', socketError.message);
+    connection.on('error', (socketError: Error) => {
+      console.error('[main] Metered transcription WebSocket error:', socketError.message);
+    });
+
+    connection.on('close', (code: number, reason: Buffer) => {
+      console.log('[main] Metered transcription WebSocket closed:', code, reason.toString());
+      if (deepgramSocket !== connection) return;
+      deepgramSocket = null;
+      closeAudioHarvestWindow();
+      if (code === 4001) {
+        markFreeLimitReached(mainWindow);
+      } else {
+        stopTimer(mainWindow);
+      }
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IPC_CHANNELS.CAPTURE_STATE_CHANGED, {
           isCapturing: false,
@@ -642,21 +598,59 @@ async function openDeepgramSocket(tier: UserTier, accessToken: string | null): P
       }
     });
 
-    deepgramSocket.on('close', (code: number, reason: Buffer) => {
-      console.log('[main] Deepgram WebSocket closed:', code, reason.toString());
-      deepgramSocket = null;
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = (): void => {
+        connection.off('open', onOpen);
+        connection.off('error', onError);
+        connection.off('close', onClose);
+        connection.off('unexpected-response', onUnexpectedResponse);
+      };
+      const onOpen = (): void => {
+        cleanup();
+        resolve();
+      };
+      const onError = (error: Error): void => {
+        cleanup();
+        reject(error);
+      };
+      const onClose = (code: number, reason: Buffer): void => {
+        cleanup();
+        reject(new Error(`Transcription proxy closed the connection (${code}): ${reason.toString()}`));
+      };
+      const onUnexpectedResponse = (
+        _request: import('http').ClientRequest,
+        response: import('http').IncomingMessage
+      ): void => {
+        const status = response.statusCode ?? 0;
+        const message = status === 429
+          ? 'The free transcription limit has been reached.'
+          : status === 409
+            ? 'Another transcription session is active for this account.'
+            : `Transcription proxy rejected the connection (${status}).`;
+        response.resume();
+        cleanup();
+        reject(new Error(message));
+      };
+
+      connection.once('open', onOpen);
+      connection.once('error', onError);
+      connection.once('close', onClose);
+      connection.once('unexpected-response', onUnexpectedResponse);
     });
 
     return { success: true, data: null, errorMessage: null };
   } catch (error) {
+    if (socket && deepgramSocket === socket) {
+      socket.terminate();
+      deepgramSocket = null;
+    }
     return {
       success: false,
       data: null,
-      errorMessage: error instanceof Error ? error.message : 'Failed to open Deepgram socket.',
+      errorMessage: error instanceof Error ? error.message : 'Failed to open metered transcription socket.',
     };
   }
 }
-
 function mapDeepgramResponseToSegment(
   response: DeepgramResponse,
   tier: UserTier
@@ -712,19 +706,50 @@ function sendAudioChunkToDeepgram(audioBuffer: ArrayBuffer): IpcResult<null> {
   }
 }
 
-function closeDeepgramSocket(): void {
-  if (deepgramSocket) {
-    try {
-      if (deepgramSocket.readyState === WebSocket.OPEN) {
-        deepgramSocket.send(JSON.stringify({ type: 'CloseStream' }));
-      }
-      deepgramSocket.close();
-    } catch (error) {
-      console.warn('[main] Error while closing Deepgram socket:', error);
-    } finally {
-      deepgramSocket = null;
-    }
+async function closeDeepgramSocket(): Promise<void> {
+  const socket = deepgramSocket;
+  if (!socket) return;
+
+  deepgramSocket = null;
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'CloseStream' }));
   }
+  if (socket.readyState === WebSocket.CLOSED) return;
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    let timeout: ReturnType<typeof setTimeout>;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve();
+    };
+
+    timeout = setTimeout(() => {
+      socket.terminate();
+      finish();
+    }, 5_000);
+    timeout.unref();
+    socket.once('close', finish);
+
+    try {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'CloseStream' }), (error) => {
+          if (error) {
+            console.error('[main] Failed to send Deepgram CloseStream message:', error.message);
+            socket.terminate();
+            finish();
+          }
+        });
+      }
+      socket.close();
+    } catch (error) {
+      console.error('[main] Failed to close metered transcription socket:', error);
+      socket.terminate();
+      finish();
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -750,6 +775,8 @@ ipcMain.handle(
     // Start the usage timer only if the WebSocket opened successfully
     if (openResult.success) {
       startTimer(mainWindow);
+    } else {
+      closeAudioHarvestWindow();
     }
 
     return openResult;
@@ -757,13 +784,13 @@ ipcMain.handle(
 );
 
 ipcMain.handle(IPC_CHANNELS.STOP_CAPTURE, async (_event, accessToken?: string) => {
-  closeDeepgramSocket();
+  await closeDeepgramSocket();
   closeAudioHarvestWindow();
 
-  // ── Task 3: Stop timer and soft-sync to Supabase ────────────────────────
+  // ── Task 3: Stop timer and refresh server-metered usage ────────────────
   stopTimer(mainWindow);
   if (accessToken) {
-    void syncToSupabase(accessToken);
+    await syncToSupabase(accessToken);
   }
 
   const result: IpcResult<null> = { success: true, data: null, errorMessage: null };

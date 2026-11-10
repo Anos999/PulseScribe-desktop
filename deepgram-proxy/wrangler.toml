@@ -1,0 +1,14 @@
+name = "pulsescribe-deepgram-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-11-09"
+
+[[durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "DeepgramSession"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeepgramSession"]
+
+[vars]
+SUPABASE_URL = "https://aniemgjkclnojknoybeh.supabase.co"

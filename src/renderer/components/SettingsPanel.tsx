@@ -4,6 +4,7 @@ import type { AIProvider, LocalApiKeyConfig, UserTier } from '@shared/types';
 interface SettingsPanelProps {
   tier: UserTier;
   email: string | null;
+  accessToken: string | null;
   isAuthenticated: boolean;
   localApiKeyConfig: LocalApiKeyConfig | null;
   onLogin: () => Promise<void>;
@@ -27,6 +28,7 @@ const TIER_COLORS: Record<UserTier, string> = {
 export function SettingsPanel({
   tier,
   email,
+  accessToken,
   isAuthenticated,
   localApiKeyConfig,
   onLogin,
@@ -42,7 +44,49 @@ export function SettingsPanel({
   const [keyFeedback, setKeyFeedback] = useState<{ text: string; isError: boolean } | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isLoadingCancellation, setIsLoadingCancellation] = useState(false);
+  const [isCancellingSubscription, setIsCancellingSubscription] = useState(false);
+  const [cancelAtPeriodEnd, setCancelAtPeriodEnd] = useState<boolean | null>(null);
+  const [cancellationMessage, setCancellationMessage] = useState<string | null>(null);
   const [showKeyValue, setShowKeyValue] = useState(false);
+
+  React.useEffect(() => {
+    if (!isAuthenticated || tier === 'FREE' || !accessToken) {
+      setCancelAtPeriodEnd(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const loadCancellationState = async (): Promise<void> => {
+      setIsLoadingCancellation(true);
+      setCancellationMessage(null);
+      try {
+        const apiBase = import.meta.env.VITE_PULSESCRIBE_API_URL || 'https://pulsescribe.app';
+        const response = await fetch(new URL('/api/razorpay/subscriptions/manage', apiBase), {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: controller.signal,
+        });
+        const result = (await response.json()) as {
+          cancelAtPeriodEnd?: boolean;
+          error?: string;
+        };
+        if (!response.ok) {
+          throw new Error(result.error ?? 'Could not load subscription details.');
+        }
+        setCancelAtPeriodEnd(result.cancelAtPeriodEnd ?? false);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setCancellationMessage(
+          error instanceof Error ? error.message : 'Could not load subscription details.'
+        );
+      } finally {
+        if (!controller.signal.aborted) setIsLoadingCancellation(false);
+      }
+    };
+
+    void loadCancellationState();
+    return () => controller.abort();
+  }, [accessToken, isAuthenticated, tier]);
 
   const handleSaveKey = useCallback(async () => {
     if (!apiKeyInput.trim()) {
@@ -80,6 +124,47 @@ export function SettingsPanel({
     await onLogout();
     setIsLoggingOut(false);
   }, [onLogout]);
+
+  const handleCancelSubscription = useCallback(async () => {
+    if (!accessToken) {
+      setCancellationMessage('Sign in before managing your subscription.');
+      return;
+    }
+    if (
+      !window.confirm(
+        'Stop your subscription from renewing? Your paid features will remain available until the end of the current billing period.'
+      )
+    ) {
+      return;
+    }
+
+    setIsCancellingSubscription(true);
+    setCancellationMessage(null);
+    try {
+      const apiBase = import.meta.env.VITE_PULSESCRIBE_API_URL || 'https://pulsescribe.app';
+      const response = await fetch(new URL('/api/razorpay/subscriptions/manage', apiBase), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const result = (await response.json()) as {
+        cancelAtPeriodEnd?: boolean;
+        error?: string;
+      };
+      if (!response.ok || result.cancelAtPeriodEnd !== true) {
+        throw new Error(result.error ?? 'Could not schedule subscription cancellation.');
+      }
+      setCancelAtPeriodEnd(true);
+      setCancellationMessage(
+        'Renewal is stopped. Your paid features remain active until the end of this billing period.'
+      );
+    } catch (error) {
+      setCancellationMessage(
+        error instanceof Error ? error.message : 'Could not schedule subscription cancellation.'
+      );
+    } finally {
+      setIsCancellingSubscription(false);
+    }
+  }, [accessToken]);
 
   return (
     <div className="absolute inset-0 z-40 flex flex-col bg-surface animate-slide-up">
@@ -127,6 +212,36 @@ export function SettingsPanel({
                 >
                   {tier === 'FREE' ? 'Upgrade to Plus or Pro →' : 'Upgrade to Pro →'}
                 </a>
+              )}
+
+              {tier !== 'FREE' && (
+                <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                  <p className="mb-2 text-[11px] font-medium text-white/65">
+                    Subscription renewal
+                  </p>
+                  {isLoadingCancellation ? (
+                    <p className="text-[11px] text-white/35">Checking subscription…</p>
+                  ) : cancelAtPeriodEnd ? (
+                    <p className="text-[11px] leading-relaxed text-emerald-300/80">
+                      Renewal is stopped. Your paid features remain active until the end of this
+                      billing period.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleCancelSubscription()}
+                      disabled={isCancellingSubscription || cancelAtPeriodEnd === null}
+                      className="w-full rounded-lg border border-white/10 px-3 py-2 text-[11px] text-white/55 transition hover:border-red-400/30 hover:bg-red-400/5 hover:text-red-200 disabled:opacity-40"
+                    >
+                      {isCancellingSubscription ? 'Scheduling cancellation…' : 'Stop subscription renewal'}
+                    </button>
+                  )}
+                  {cancellationMessage && (
+                    <p role="status" className="mt-2 text-[10px] leading-relaxed text-white/45">
+                      {cancellationMessage}
+                    </p>
+                  )}
+                </div>
               )}
 
               <button
