@@ -90,7 +90,7 @@ jobs:
           - os: macos-latest
             os-label: macOS x64 + arm64
             platform-flag: '--mac'
-            builder-args: '--config.mac.target=dmg --config.mac.hardenedRuntime=false --config.mac.gatekeeperAssess=false'
+            builder-args: '--config.mac.target=dmg --x64 --arm64 --config.mac.hardenedRuntime=false --config.mac.gatekeeperAssess=false'
             artifact-name: mac-dmg
 
     runs-on: ${{ matrix.os }}
