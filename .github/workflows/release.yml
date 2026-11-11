@@ -250,6 +250,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          token: ${{ secrets.PULSESCRIBE_RELEASES_REPO_TOKEN }}
           repository: Anos999/PulseScribe-releases
           tag_name: ${{ github.ref_name }}
           name: PulseScribe ${{ github.ref_name }}
@@ -261,8 +262,6 @@ jobs:
           files: |
             artifacts/windows/*.exe
             artifacts/macos/*.dmg
-        env:
-          GITHUB_TOKEN: ${{ secrets.PULSESCRIBE_RELEASES_REPO_TOKEN }}
 
       - name: Write job summary
         shell: bash
