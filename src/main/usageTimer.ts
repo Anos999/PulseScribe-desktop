@@ -23,6 +23,9 @@ import { BrowserWindow } from 'electron';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { IPC_CHANNELS, type UsageState, type UserTier } from '../shared/types';
 
+declare const __PULSESCRIBE_SUPABASE_URL__: string;
+declare const __PULSESCRIBE_SUPABASE_ANON_KEY__: string;
+
 // ── Constants ────────────────────────────────────────────────────────────────
 export const FREE_TIER_LIMIT_MINUTES = 120;
 const TICK_INTERVAL_MS = 60_000; // 1 minute per tick
@@ -49,12 +52,19 @@ let tickInterval: ReturnType<typeof setInterval> | null = null;
 let isTimerRunning = false;
 let supabaseClient: SupabaseClient | null = null;
 let currentUserId: string | null = null;
+let currentRefreshToken: string | null = null;
 let currentTier: UserTier = 'FREE';
 
 // ── Supabase client (lazy) ─────────────────────────────────────────────────
 function getSupabase(): SupabaseClient | null {
-  const url = process.env.PULSESCRIBE_SUPABASE_URL;
-  const key = process.env.PULSESCRIBE_SUPABASE_ANON_KEY;
+  const url =
+    (typeof __PULSESCRIBE_SUPABASE_URL__ === 'undefined'
+      ? ''
+      : __PULSESCRIBE_SUPABASE_URL__) || process.env.PULSESCRIBE_SUPABASE_URL;
+  const key =
+    (typeof __PULSESCRIBE_SUPABASE_ANON_KEY__ === 'undefined'
+      ? ''
+      : __PULSESCRIBE_SUPABASE_ANON_KEY__) || process.env.PULSESCRIBE_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
   if (!supabaseClient) {
     supabaseClient = createClient(url, key, {
@@ -99,9 +109,14 @@ function broadcastState(win: BrowserWindow | null): void {
  * Set the authenticated user context so the timer can soft-sync.
  * Called from main.ts after a successful Supabase session exchange.
  */
-export function setUserContext(userId: string, tier: UserTier): void {
+export function setUserContext(
+  userId: string | null,
+  tier: UserTier,
+  refreshToken: string | null = null
+): void {
   currentUserId = userId;
   currentTier = tier;
+  currentRefreshToken = refreshToken;
 }
 
 /**
@@ -113,12 +128,24 @@ export async function syncFromSupabase(
   accessToken: string,
   win: BrowserWindow | null
 ): Promise<void> {
-  if (!currentUserId) return;
+  if (!currentUserId || !currentRefreshToken) return;
   const client = getSupabase();
   if (!client) return;
 
   try {
-    await client.auth.setSession({ access_token: accessToken, refresh_token: '' });
+    const { data: sessionData, error: sessionError } = await client.auth.setSession({
+      access_token: accessToken,
+      refresh_token: currentRefreshToken,
+    });
+    if (sessionError || !sessionData.session) {
+      console.warn(
+        '[usageTimer] Could not establish Supabase session for usage sync:',
+        sessionError?.message ?? 'No session returned.'
+      );
+      return;
+    }
+    currentRefreshToken = sessionData.session.refresh_token;
+
     const { data, error } = await client
       .from('profiles')
       .select('deepgram_free_minutes_used')

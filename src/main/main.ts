@@ -412,7 +412,7 @@ async function completeSupabaseSessionExchange(
     // setUserContext makes the timer aware of tier (FREE vs PLUS/PRO).
     // syncFromSupabase overwrites the local store with the server value so
     // deleting the local store file cannot reset the Free Tier counter.
-    setUserContext(userId, profileRow.tier);
+    setUserContext(userId, profileRow.tier, sessionData.session.refresh_token);
     void syncFromSupabase(sessionData.session.access_token, mainWindow);
 
     cacheSession(authPayload);
@@ -481,6 +481,8 @@ async function revalidateCachedSession(cachedPayload: AuthSessionPayload): Promi
       slackWebhookUrl: profileRow.slack_webhook_url,
     };
 
+    setUserContext(cachedPayload.userId, profileRow.tier, sessionData.session.refresh_token);
+    void syncFromSupabase(sessionData.session.access_token, mainWindow);
     cacheSession(refreshedPayload);
     broadcastAuthSuccess(refreshedPayload);
   } catch (error) {
@@ -886,6 +888,18 @@ ipcMain.handle(
 );
 
 ipcMain.handle(IPC_CHANNELS.LOGOUT, async (): Promise<IpcResult<null>> => {
+  await closeDeepgramSocket();
+  closeAudioHarvestWindow();
+  stopTimer(mainWindow);
+  setUserContext(null, 'FREE');
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_CHANNELS.CAPTURE_STATE_CHANGED, {
+      isCapturing: false,
+      hasSystemAudio: false,
+      hasMicAudio: false,
+      startedAtMs: null,
+    });
+  }
   deleteEncryptedFile(SESSION_CACHE_PATH);
   if (supabaseClient) {
     try {
