@@ -9,7 +9,7 @@
  *  - Full-panel overlay (not a modal) so there is no way to dismiss it
  *    without upgrading — the Free Tier limit is a hard gate.
  *  - Shows exact minutes consumed so the user understands what triggered it.
- *  - Two actions: Upgrade (external Stripe link) and Sign In (for users who
+ *  - Two actions: Upgrade (Razorpay subscription flow) and Sign In (for users who
  *    may have already upgraded on another device).
  */
 

@@ -35,7 +35,6 @@ Security hardening + billing enforcement sprint. Four surgical tasks applied on 
 `package.json` · `electron-builder.yml` · `src/shared/types.ts` · `src/main/main.ts` · `src/preload/preload.ts` · `src/renderer/App.tsx` · `src/renderer/components/LiveScribeTab.tsx` · `src/renderer/hooks/useCaptureState.ts` · `.github/workflows/release.yml` · `.env.example` · `REFERENCE.md` (full rewrite)
 
 ### Open items going into Session 9
-- [ ] Stripe `checkout.session.completed` webhook → save `stripe_customer_id` to profiles
 - [ ] In-app Slack webhook URL config in `SettingsPanel.tsx`
 - [ ] `electron-updater` auto-update integration
 - [ ] Vitest unit tests: `useTranscript`, `useAuth`, `useCaptureState`, `useUsageTimer`
@@ -64,7 +63,6 @@ pulsescribe-web/
 │   │   ├── auth/page.tsx           ← Deep-link auth gateway (Client Component)
 │   │   └── api/
 │   │       ├── webhook/slack/      ← PRO Slack relay (JWT + tier gate)
-│   │       ├── stripe/webhook/     ← Stripe subscription tier promotion/demotion
 │   │       └── download/           ← OS-aware download redirect proxy
 │   ├── components/landing/
 │   │   ├── Navbar.tsx              ← Sticky nav, mobile menu, dynamic download CTA
@@ -85,6 +83,8 @@ pulsescribe-web/
 ├── tailwind.config.ts              ← Design tokens (#0B0F19, cyan/indigo gradients)
 └── [standard config files]
 ```
+
+The historical `/api/stripe/webhook` endpoint was removed when billing moved to Razorpay.
 
 ### Architecture decisions made
 
@@ -110,7 +110,7 @@ pulsescribe-web/
 - Returns explicit `403` with upgrade message for FREE/PLUS users
 - Full Block Kit: header, H2 dividers, H3 sections, action item checkboxes, footer context
 
-**Stripe webhook route (`/api/stripe/webhook`):**
+**Historical Stripe webhook route (`/api/stripe/webhook`, since removed):**
 - Zero npm dependencies — HMAC-SHA256 verification using Web Crypto API
 - Replay attack protection: rejects events older than 5 minutes
 - Constant-time signature comparison to prevent timing attacks
@@ -123,7 +123,7 @@ pulsescribe-web/
 - Enables analytics logging and future CDN migration without touching the UI
 
 **Vercel zero-cost deployment:**
-- All routes are Serverless Functions (not Edge Functions) — needed for `crypto.subtle` in the Stripe handler
+- Routes were Serverless Functions (not Edge Functions); the historical billing handler used `crypto.subtle`
 - Function memory tuned per route: download=128MB, webhooks=256MB
 - Security headers set in both `vercel.json` and `next.config.ts` (belt + suspenders)
 
@@ -140,7 +140,7 @@ pulsescribe-web/
 | `src/app/page.tsx` | 40 | Landing page assembly (Server Component) |
 | `src/app/auth/page.tsx` | 406 | Auth gateway + protocol redirect + animated handoff |
 | `src/app/api/webhook/slack/route.ts` | 153 | PRO Slack webhook relay |
-| `src/app/api/stripe/webhook/route.ts` | 270 | Stripe subscription tier management |
+| `src/app/api/stripe/webhook/route.ts` (removed) | 270 | Historical Stripe billing endpoint; replaced by Razorpay |
 | `src/app/api/download/route.ts` | 60 | OS-aware download redirect proxy |
 | `src/components/landing/Navbar.tsx` | 134 | Sticky nav with mobile hamburger |
 | `src/components/landing/useOSDetection.ts` | 107 | OS/arch detection hook |
@@ -155,7 +155,7 @@ pulsescribe-web/
 | `vercel.json` | — | Vercel function config + redirects |
 | `package.json`, `tsconfig.json`, `postcss.config.js` | — | Standard config |
 | `.env.example`, `.gitignore`, `.eslintrc.json` | — | Dev tooling |
-| `../supabase/migrations/002_stripe_customer_id.sql` | — | Adds `stripe_customer_id` column |
+| `../supabase/migrations/002_stripe_customer_id.sql` | — | Legacy Stripe customer column migration; retained for historical data |
 | **Session 7 total** | **2,812** | |
 
 ### Open items going into Session 8
@@ -164,7 +164,6 @@ pulsescribe-web/
 - [ ] Vitest unit tests: `useTranscript`, `useAuth`, `useCaptureState`
 - [ ] Playwright E2E: onboarding → BYOK → recording flow
 - [ ] Windows export path fix (`app.getPath('documents')` on Windows with non-standard user dirs)
-- [ ] Stripe Checkout `customer.created` webhook to save `stripe_customer_id` to profiles
 - [ ] `/api/sitemap` route for SEO
 - [ ] macOS code signing guide (Apple Developer ID + notarization workflow)
 
@@ -241,7 +240,6 @@ Set these in GitHub → Settings → Secrets and variables → Actions → New r
 | `VITE_SUPABASE_FUNCTIONS_URL` | Same value — needed for Vite renderer build |
 
 ### Open items going into Session 7
-- [ ] Stripe webhook Edge Function (`supabase/functions/stripe-webhook/index.ts`) — calls `admin_set_user_tier()` on subscription events
 - [ ] In-app Slack webhook URL configuration in `SettingsPanel.tsx`
 - [ ] Vitest unit tests for `useTranscript`, `useAuth`, `useCaptureState`
 - [ ] Playwright E2E test for onboarding → BYOK entry → recording flow
@@ -279,11 +277,10 @@ Documentation and developer-experience session. Produced the complete `REFERENCE
 ### Decisions / notes
 - `REFERENCE.md` is the file to open first on any new development session
 - The "Recommended Development Order" section (§12) is the fastest path for someone setting up for the first time
-- Stripe webhook integration for tier upgrades is documented as a future step (calls `admin_set_user_tier()` SQL function defined in `001_profiles.sql`)
+- The original Stripe webhook plan was superseded by the Razorpay subscription and webhook integration. Migration `002_stripe_customer_id.sql` remains historical; do not drop its data without a migration plan.
 - For local dev without deployed Edge Functions: set `PULSESCRIBE_DEEPGRAM_API_KEY` as a fallback — `main.ts` detects the missing `SUPABASE_FUNCTIONS_URL` and uses it directly
 
 ### Open items going into Session 6
-- [ ] Stripe webhook Edge Function (`supabase/functions/stripe-webhook/index.ts`) — listens for `customer.subscription.updated` events and calls `admin_set_user_tier()` to promote/demote users
 - [ ] In-app Slack webhook URL configuration field in `SettingsPanel.tsx` (currently users must paste the URL directly into the Supabase DB)
 - [ ] Vitest unit tests for `useTranscript`, `useAuth`, `useCaptureState` hooks
 - [ ] Playwright E2E test for the onboarding → BYOK key entry → transcript recording flow
