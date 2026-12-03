@@ -55,10 +55,17 @@ import {
   syncToSupabase,
   setUserContext,
 } from './usageTimer';
+import {
+  createAuthCodeChallenge,
+  createAuthCodeVerifier,
+  isValidAuthCodeVerifier,
+  isValidAuthHandoffCode,
+} from './authHandoff';
 
 declare const __PULSESCRIBE_SUPABASE_URL__: string;
 declare const __PULSESCRIBE_SUPABASE_ANON_KEY__: string;
 declare const __PULSESCRIBE_DEEPGRAM_PROXY_URL__: string;
+declare const __PULSESCRIBE_AUTH_BASE_URL__: string;
 
 // ---------------------------------------------------------------------------
 // Constants & Environment
@@ -77,6 +84,11 @@ const DEEPGRAM_PROXY_URL =
   __PULSESCRIBE_DEEPGRAM_PROXY_URL__ ||
   process.env.PULSESCRIBE_DEEPGRAM_PROXY_URL ||
   '';
+const AUTH_BASE_URL =
+  process.env.PULSESCRIBE_AUTH_BASE_URL ||
+  __PULSESCRIBE_AUTH_BASE_URL__ ||
+  (IS_DEV ? 'http://localhost:3000' : 'https://pulsescribe-web-git-main-anos999.vercel.app');
+const AUTH_HANDOFF_TTL_MS = 5 * 60 * 1000;
 
 const USER_DATA_DIR = app.getPath('userData');
 const SESSION_CACHE_PATH = path.join(USER_DATA_DIR, 'session.cache.enc');
@@ -91,6 +103,7 @@ let audioHarvestWindow: BrowserWindow | null = null;
 let supabaseClient: SupabaseClient | null = null;
 let deepgramSocket: WebSocket | null = null;
 let pendingDeepLinkUrl: string | null = null;
+let pendingAuthHandoff: { verifier: string; expiresAt: number } | null = null;
 
 // ---------------------------------------------------------------------------
 // Single-instance lock (required for Windows deep-link argv parsing)
@@ -316,21 +329,42 @@ function handleDeepLink(deepLinkUrl: string): void {
       return;
     }
 
-    if (parsedUrl.hostname === 'auth' || parsedUrl.pathname.includes('auth')) {
-      const refreshToken = parsedUrl.searchParams.get('refresh_token');
-      const accessToken = parsedUrl.searchParams.get('access_token');
+    if (parsedUrl.hostname === 'auth') {
+      const code = parsedUrl.searchParams.get('code');
+      const pendingHandoff = pendingAuthHandoff;
 
-      if (!refreshToken || !accessToken) {
-        console.error('[main] Deep link auth payload missing required tokens.');
-        sendAuthError('Login link was malformed. Please try signing in again.');
+      if (!isValidAuthHandoffCode(code)) {
+        console.error('[main] Deep link auth payload is missing a valid one-time code.');
+        sendAuthError('Login link was invalid. Please start signing in again.');
         return;
       }
 
-      void completeSupabaseSessionExchange(accessToken, refreshToken);
+      pendingAuthHandoff = null;
+      if (!pendingHandoff || pendingHandoff.expiresAt < Date.now()) {
+        console.error('[main] Deep link auth payload has no active PKCE verifier.');
+        sendAuthError('Login link expired. Please start signing in again.');
+        return;
+      }
+
+      void completeSupabaseSessionExchange(code, pendingHandoff.verifier);
     }
-  } catch (error) {
-    console.error('[main] Failed to parse deep link URL:', error);
+  } catch {
+    console.error('[main] Failed to parse deep link URL.');
     sendAuthError('Could not process the login link.');
+  }
+}
+
+function getAuthBaseUrl(): URL | null {
+  try {
+    const url = new URL(AUTH_BASE_URL);
+    const isLocalDevelopment =
+      IS_DEV && url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !isLocalDevelopment) {
+      return null;
+    }
+    return new URL(url.origin);
+  } catch {
+    return null;
   }
 }
 
@@ -367,15 +401,48 @@ function getSupabaseClient(): SupabaseClient {
 }
 
 async function completeSupabaseSessionExchange(
-  accessToken: string,
-  refreshToken: string
+  code: string,
+  verifier: string
 ): Promise<void> {
   try {
+    const authBaseUrl = getAuthBaseUrl();
+    if (!authBaseUrl || !isValidAuthCodeVerifier(verifier)) {
+      sendAuthError('Secure sign-in is not configured correctly. Please try again.');
+      return;
+    }
+
+    const redemptionResponse = await fetch(
+      new URL('/api/auth/desktop-handoff/redeem', authBaseUrl),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, verifier }),
+      }
+    );
+    if (!redemptionResponse.ok) {
+      console.error(
+        '[main] Desktop handoff redemption failed with status:',
+        redemptionResponse.status
+      );
+      sendAuthError('Secure sign-in could not be completed. Please start signing in again.');
+      return;
+    }
+
+    const handoff = (await redemptionResponse.json()) as {
+      accessToken?: unknown;
+      refreshToken?: unknown;
+    };
+    if (typeof handoff.accessToken !== 'string' || typeof handoff.refreshToken !== 'string') {
+      console.error('[main] Desktop handoff response did not contain session tokens.');
+      sendAuthError('Secure sign-in returned an invalid response. Please try again.');
+      return;
+    }
+
     const client = getSupabaseClient();
 
     const { data: sessionData, error: sessionError } = await client.auth.setSession({
-      access_token: accessToken,
-      refresh_token: refreshToken,
+      access_token: handoff.accessToken,
+      refresh_token: handoff.refreshToken,
     });
 
     if (sessionError || !sessionData.session || !sessionData.user) {
@@ -841,13 +908,34 @@ ipcMain.handle(IPC_CHANNELS.TRIGGER_LOGIN_STREAM, async (): Promise<IpcResult<nu
       errorMessage: 'Supabase URL is not configured.',
     };
   }
+  const authBaseUrl = getAuthBaseUrl();
+  if (!authBaseUrl) {
+    return {
+      success: false,
+      data: null,
+      errorMessage: 'Secure sign-in requires a configured HTTPS web app URL.',
+    };
+  }
+
+  const verifier = createAuthCodeVerifier();
+  const codeChallenge = createAuthCodeChallenge(verifier);
+  const redirectUrl = new URL('/auth', authBaseUrl);
+  redirectUrl.searchParams.set('code_challenge', codeChallenge);
+  const loginUrl = new URL('/auth/v1/authorize', `${SUPABASE_URL.replace(/\/+$/, '')}/`);
+  loginUrl.searchParams.set('provider', 'google');
+  loginUrl.searchParams.set('redirect_to', redirectUrl.toString());
+  pendingAuthHandoff = {
+    verifier,
+    expiresAt: Date.now() + AUTH_HANDOFF_TTL_MS,
+  };
+
   try {
-    const loginUrl = `${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(
-      `${PROTOCOL_SCHEME}://auth`
-    )}`;
-    await shell.openExternal(loginUrl);
+    await shell.openExternal(loginUrl.toString());
     return { success: true, data: null, errorMessage: null };
   } catch (error) {
+    if (pendingAuthHandoff?.verifier === verifier) {
+      pendingAuthHandoff = null;
+    }
     return {
       success: false,
       data: null,

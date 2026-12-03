@@ -36,6 +36,9 @@ export default defineConfig({
       __PULSESCRIBE_DEEPGRAM_PROXY_URL__: JSON.stringify(
         process.env.PULSESCRIBE_DEEPGRAM_PROXY_URL ?? ''
       ),
+      __PULSESCRIBE_AUTH_BASE_URL__: JSON.stringify(
+        process.env.PULSESCRIBE_AUTH_BASE_URL ?? ''
+      ),
     },
     plugins: [externalizeDepsPlugin({ exclude: ['electron-store'] })],
     build: {

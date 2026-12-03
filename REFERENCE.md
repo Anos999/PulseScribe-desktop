@@ -212,6 +212,7 @@ If isLimitReached:
 | `PULSESCRIBE_SUPABASE_URL` | `main.ts`, `usageTimer.ts` | ✅ | Embedded in packaged builds; public Supabase project URL |
 | `PULSESCRIBE_SUPABASE_ANON_KEY` | `main.ts`, `usageTimer.ts` | ✅ | Embedded in packaged builds; public anon key constrained by RLS |
 | `PULSESCRIBE_DEEPGRAM_PROXY_URL` | `main.ts` | ✅ | HTTPS URL of the metered Cloudflare Worker |
+| `PULSESCRIBE_AUTH_BASE_URL` | `main.ts` | ✅ | HTTPS origin of the web Preview used for PKCE-bound desktop sign-in |
 | `VITE_SUPABASE_FUNCTIONS_URL` | `aiService.ts` | ✅ | Same value, VITE_ prefix |
 | `VITE_PULSESCRIBE_API_URL` | `FreeTierPaywall.tsx` | ✅ | Website origin for authenticated server-side subscription creation |
 

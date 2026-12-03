@@ -347,9 +347,11 @@ protocols:
 PULSESCRIBE_SUPABASE_URL=https://your-project-ref.supabase.co
 PULSESCRIBE_SUPABASE_ANON_KEY=your-supabase-anon-key-here
 PULSESCRIBE_DEEPGRAM_PROXY_URL=https://your-worker.workers.dev
+PULSESCRIBE_AUTH_BASE_URL=https://pulsescribe-web-git-main-anos999.vercel.app
 
 # Vite renderer — must be prefixed VITE_ to be inlined at build time
 VITE_SUPABASE_FUNCTIONS_URL=https://your-project-ref.supabase.co/functions/v1
+VITE_PULSESCRIBE_API_URL=https://pulsescribe-web-git-main-anos999.vercel.app
 ```
 
 For GitHub releases, configure the repository Actions secrets
@@ -362,8 +364,8 @@ service-role key here.
 
 Release binaries are published to the public, releases-only repository
 `Anos999/PulseScribe-releases`; it contains only its README, releases, and
-installer assets, while the application source repository remains private. Add
-the desktop repository Actions secret `PULSESCRIBE_RELEASES_REPO_TOKEN` using a
+installer assets. The application source repositories are public. Add the
+desktop repository Actions secret `PULSESCRIBE_RELEASES_REPO_TOKEN` using a
 fine-grained token with Contents read/write access limited to the releases
 repository.
 
@@ -373,6 +375,7 @@ repository.
 PULSESCRIBE_SUPABASE_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co
 PULSESCRIBE_SUPABASE_ANON_KEY=
 PULSESCRIBE_DEEPGRAM_PROXY_URL=https://your-worker.workers.dev
+PULSESCRIBE_AUTH_BASE_URL=https://pulsescribe-web-git-main-anos999.vercel.app
 VITE_SUPABASE_FUNCTIONS_URL=https://xxxxxxxxxxxxxxxxxxxx.supabase.co/functions/v1
 ```
 
