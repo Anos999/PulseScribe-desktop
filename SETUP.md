@@ -576,7 +576,7 @@ flow that deliberately accepts only Razorpay Test Mode API keys. No live
 payments can be started by this code.
 
 1. In Razorpay Dashboard, switch to **Test Mode** and create monthly Plus and
-   Pro plans for **USD 10.00** and **USD 25.00**. Copy their `plan_...` IDs.
+   Pro plans for **INR 799** and **INR 1,999** per month. Copy their `plan_...` IDs.
    The integration checks the plan currency, amount and monthly interval before
    creating a subscription.
 2. Set these server-only variables in the web app's local `.env` or Vercel

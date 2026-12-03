@@ -176,7 +176,7 @@ export function FreeTierPaywall({
           disabled={loadingTier !== null}
           className="block w-full rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-center text-[14px] font-bold text-white shadow-glow-indigo transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
         >
-          {loadingTier === 'PRO' ? 'Preparing checkout…' : 'Upgrade to Pro — $25/mo →'}
+          {loadingTier === 'PRO' ? 'Preparing checkout…' : 'Upgrade to Pro — ₹1,999/mo →'}
         </button>
 
         <button
@@ -185,7 +185,7 @@ export function FreeTierPaywall({
           disabled={loadingTier !== null}
           className="block w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-2.5 text-center text-[13px] font-medium text-white/60 transition hover:bg-white/[0.07] hover:text-white/85 disabled:cursor-wait disabled:opacity-60"
         >
-          {loadingTier === 'PLUS' ? 'Preparing checkout…' : 'Start with Plus — $10/mo'}
+          {loadingTier === 'PLUS' ? 'Preparing checkout…' : 'Start with Plus — ₹799/mo'}
         </button>
 
         {/* Already upgraded? */}

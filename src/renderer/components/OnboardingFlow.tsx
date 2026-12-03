@@ -184,7 +184,7 @@ export function OnboardingFlow({
                 <p className="text-[11px] text-white/45">Hosted AI, summaries, Slack sync</p>
               </div>
             </div>
-            <span className="rounded-md bg-accent/15 px-2 py-0.5 text-[10px] text-accent">from $10/mo</span>
+            <span className="rounded-md bg-accent/15 px-2 py-0.5 text-[10px] text-accent">from ₹799/mo</span>
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {['Hosted AI Copilot', 'Executive Summaries', 'Advanced diarization', 'Slack sync'].map(

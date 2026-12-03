@@ -405,7 +405,7 @@ restore transcription time.
 
 ### Razorpay test subscription not updating tier
 1. Apply Supabase migrations through `006_serialize_razorpay_webhooks.sql`.
-2. Use Razorpay Dashboard **Test Mode** to create monthly Plus ($10.00 USD) and Pro ($25.00 USD) plans and configure their `plan_...` IDs in the web server environment. The server validates plan currency, amount, and interval.
+2. Use Razorpay Dashboard **Test Mode** to create monthly Plus (₹799 INR) and Pro (₹1,999 INR) plans and configure their `plan_...` IDs in the web server environment. The server validates plan currency, amount, and interval.
 3. Configure `RAZORPAY_KEY_ID` with an `rzp_test_...` key, plus the server-only key secret and test webhook secret. The subscription endpoint intentionally rejects live keys.
 4. Configure the Test Mode webhook at `/api/razorpay/webhook` for `subscription.*` events and set its signing secret as `RAZORPAY_WEBHOOK_SECRET`.
 5. Confirm the subscription has a configured plan ID and its signed webhook is processed. Tier access is granted only when Razorpay reports the subscription as `active`.

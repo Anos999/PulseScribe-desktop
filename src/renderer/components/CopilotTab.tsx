@@ -532,7 +532,7 @@ export function CopilotTab({
         isOpen={activeModal === 'snapshot_upgrade'}
         title="Pro feature: Screen Context"
         description="Let the AI see your screen — charts, slide decks, code, shared documents — and answer questions about what's visible right now."
-        ctaLabel="Upgrade to Pro ($25/mo)"
+        ctaLabel="Upgrade to Pro (₹1,999/mo)"
         onClose={() => setActiveModal(null)}
         onUpgradeClick={() => { handleOpenUpgrade(); setActiveModal(null); }}
       />
@@ -540,7 +540,7 @@ export function CopilotTab({
         isOpen={activeModal === 'summary_upgrade'}
         title="Plus feature: Executive Summary"
         description="Generate a clean Markdown summary of the entire meeting with key decisions, action items, and speaker highlights — exported to a .md file instantly."
-        ctaLabel="Upgrade to Plus ($10/mo)"
+        ctaLabel="Upgrade to Plus (₹799/mo)"
         onClose={() => setActiveModal(null)}
         onUpgradeClick={() => { handleOpenUpgrade(); setActiveModal(null); }}
       />
@@ -548,7 +548,7 @@ export function CopilotTab({
         isOpen={activeModal === 'slack_upgrade'}
         title="Pro feature: Sync to Slack"
         description="Post the meeting summary directly to your team's Slack workspace with one click. Keeps everyone in the loop without copy-pasting."
-        ctaLabel="Upgrade to Pro ($25/mo)"
+        ctaLabel="Upgrade to Pro (₹1,999/mo)"
         onClose={() => setActiveModal(null)}
         onUpgradeClick={() => { handleOpenUpgrade(); setActiveModal(null); }}
       />
