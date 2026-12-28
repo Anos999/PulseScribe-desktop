@@ -48,7 +48,7 @@
     "eslint": "^10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",
-    "jsdom": "^24.1.0",
+    "jsdom": "^29.1.1",
     "postcss": "^8.4.38",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -60,6 +60,7 @@
   },
   "overrides": {
     "minimatch": "^11.0.1",
+    "semver": "^7.8.6",
     "tar": "^8.0.2"
   }
 }
